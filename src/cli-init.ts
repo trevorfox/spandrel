@@ -25,6 +25,8 @@ export interface InitOptions {
   publishWorkflow?: boolean;
   /** Optional seed collection stems. Enumerated in index.md body to avoid `unlisted_child` warnings. */
   seedCollections?: string[];
+  /** Write a README.md companion. Default true; plugin mode's nested knowledge/ scaffold sets this to false. */
+  readme?: boolean;
 }
 
 export interface InitResult {
@@ -116,6 +118,7 @@ export function scaffoldPlugin(absDir: string, opts: PluginScaffoldOptions): Ini
     name: opts.name,
     description: opts.description,
     publishWorkflow: false,
+    readme: false,
     seedCollections: ["reference"],
   });
   for (const f of inner.filesWritten) {
@@ -604,7 +607,9 @@ export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
           .join("\n")}\n`
       : "\n";
   write("index.md", frontmatter(opts.name, opts.description) + indexBody);
-  write("README.md", buildGraphReadme(opts.name, opts.description));
+  if (opts.readme !== false) {
+    write("README.md", buildGraphReadme(opts.name, opts.description));
+  }
 
   write(".gitignore", "node_modules/\ndist/\n.env*\n.DS_Store\n_audit/\n_notes/\n");
   write("_links/config.yaml", buildLinksConfig());
