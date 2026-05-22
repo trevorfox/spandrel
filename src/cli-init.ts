@@ -27,6 +27,41 @@ export interface InitResult {
   alreadyInitialized: boolean;
 }
 
+export interface ParsedInitArgs {
+  targetDir: string | undefined;
+  opts: Partial<InitOptions>;
+}
+
+/**
+ * Parse `spandrel init` argv into a (targetDir, opts) pair.
+ *
+ * Positional argument is captured as `targetDir`. The CLI handler decides
+ * whether to treat it as a name (creating a subdir) or a path (--here flow).
+ */
+export function parseInitArgs(argv: string[]): ParsedInitArgs {
+  let targetDir: string | undefined;
+  const opts: Partial<InitOptions> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--name") opts.name = argv[++i] ?? "";
+    else if (a.startsWith("--name=")) opts.name = a.slice("--name=".length);
+    else if (a === "--description") opts.description = argv[++i] ?? "";
+    else if (a.startsWith("--description=")) opts.description = a.slice("--description=".length);
+    else if (a === "--mode") opts.mode = argv[++i] as InitMode;
+    else if (a.startsWith("--mode=")) opts.mode = a.slice("--mode=".length) as InitMode;
+    else if (a === "--here") opts.here = true;
+    else if (a === "--force") opts.force = true;
+    else if (a === "--with-publish") opts.withPublish = true;
+    else if (a === "--no-publish") opts.noPublish = true;
+    else if (a === "--author") opts.author = argv[++i] ?? "";
+    else if (a.startsWith("--author=")) opts.author = a.slice("--author=".length);
+    else if (a === "--repo") opts.repo = argv[++i] ?? "";
+    else if (a.startsWith("--repo=")) opts.repo = a.slice("--repo=".length);
+    else if (!targetDir && !a.startsWith("--")) targetDir = a;
+  }
+  return { targetDir, opts };
+}
+
 /**
  * Validate that a project name is kebab-case and within length bounds.
  * Throws on invalid input.
