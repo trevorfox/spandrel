@@ -68,7 +68,17 @@ The split also reflects something philosophically true about [Spandrel's premise
 
 ## Setting one up
 
-Five steps to take an existing Spandrel and package it as a Claude Code plugin.
+**Recommended path: `spandrel init`.** One command scaffolds the procedural/knowledge layout described above with manifests, MCP wiring, optional hooks, and a `knowledge/` graph already in place:
+
+```bash
+npx spandrel init my-plugin                     # plugin mode is the default
+cd my-plugin
+spandrel dev ./knowledge                        # graph compiles cleanly
+```
+
+Pass `--author="Name <email>"` and `--repo=https://github.com/.../...` to fill the manifest placeholders. Run interactively to be prompted for them and for the optional GitHub Pages publish workflow (default: no — see [Privacy](#privacy) below).
+
+The manual steps below are kept as a reference for what `init` produces and as a migration recipe for existing Spandrel repos that need to be restructured. New plugins should use `spandrel init`.
 
 ### 1. Restructure into the procedural/knowledge split
 

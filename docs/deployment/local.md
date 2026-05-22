@@ -17,3 +17,13 @@ links:
 The [compiler](/architecture/compiler) watches for file changes and recompiles affected [nodes](/content-model/nodes) on save. The graph is rebuilt from markdown on every restart — the source files are the source of truth.
 
 This mode is for authoring: writing content, testing structure, exploring the graph via MCP. Single user, single machine, ephemeral [storage](/architecture/storage).
+
+## Scaffolding a new graph
+
+```bash
+spandrel init my-graph --mode=graph
+cd my-graph
+spandrel dev .
+```
+
+`--mode=graph` produces a bare knowledge graph (no Claude Code plugin shell). For a plugin instead, see [/deployment/claude-plugin](/deployment/claude-plugin) — `spandrel init` defaults to plugin mode.
