@@ -225,6 +225,36 @@ describe("scaffoldPlugin", () => {
   });
 });
 
+describe("scaffoldPlugin idempotence", () => {
+  let root: string;
+  beforeEach(() => {
+    root = createTempDir();
+  });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("re-running scaffoldPlugin doesn't overwrite modified files", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+
+    const agentsPath = path.join(root, "AGENTS.md");
+    fs.writeFileSync(agentsPath, "USER EDITED");
+
+    scaffoldPlugin(root, { name: "x", description: "y" });
+
+    expect(fs.readFileSync(agentsPath, "utf-8")).toBe("USER EDITED");
+  });
+
+  it("re-running scaffoldPlugin adds back files deleted between runs", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    fs.rmSync(path.join(root, "AGENTS.md"));
+    expect(fs.existsSync(path.join(root, "AGENTS.md"))).toBe(false);
+
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "AGENTS.md"))).toBe(true);
+  });
+});
+
 describe("hooks templates", () => {
   it("hooks.json binds bootstrap-skills.sh to SessionStart", () => {
     const json = JSON.parse(HOOKS_JSON);
