@@ -152,6 +152,31 @@ describe("buildPluginReadme", () => {
   });
 });
 
+describe("hooks templates", () => {
+  it("hooks.json binds bootstrap-skills.sh to SessionStart", () => {
+    const json = JSON.parse(HOOKS_JSON);
+    expect(json.hooks.SessionStart).toBeDefined();
+    const cmd = json.hooks.SessionStart[0].hooks[0].command;
+    expect(cmd).toContain("${CLAUDE_PLUGIN_ROOT}");
+    expect(cmd).toContain("bootstrap-skills.sh");
+  });
+
+  it("bootstrap script handles both package.json and requirements.txt", () => {
+    expect(BOOTSTRAP_SCRIPT).toContain("package.json");
+    expect(BOOTSTRAP_SCRIPT).toContain("npm install");
+    expect(BOOTSTRAP_SCRIPT).toContain("requirements.txt");
+    expect(BOOTSTRAP_SCRIPT).toContain("python3 -m venv");
+  });
+
+  it("bootstrap script scans skills/*/assets/", () => {
+    expect(BOOTSTRAP_SCRIPT).toContain("skills/*/assets");
+  });
+
+  it("bootstrap script falls back when CLAUDE_PLUGIN_ROOT is unset", () => {
+    expect(BOOTSTRAP_SCRIPT).toContain("CLAUDE_PLUGIN_ROOT:-");
+  });
+});
+
 describe("buildSkillsReadme", () => {
   const md = buildSkillsReadme();
 
