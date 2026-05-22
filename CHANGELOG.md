@@ -4,6 +4,10 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-05-22
+
+Plugin-scaffolding release. `spandrel init` now scaffolds Claude Code plugins by default — `.claude-plugin/` manifests, `.mcp.json` wired to a nested `knowledge/` graph, optional `hooks/` with a dual-language (Node + Python) bootstrap script, `AGENTS.md` covering the procedural/knowledge split and MCP namespacing, and a privacy-aware `README.md`. Graph mode is preserved under `--mode=graph` with a new `--no-publish` opt-out and a quickstart `README.md`. Post-scaffold compile-check exits non-zero if the scaffolded graph doesn't compile. CLI shape change: the positional argument is now the project name (creates a subdirectory) rather than a target path; `--here` covers the in-place case. See migration note below.
+
 ### Changed
 
 - **`spandrel init` defaults to plugin mode.** The positional argument is now interpreted as the project *name* (creating a subdirectory) rather than a target directory path. Pass `--here` to init into the current directory explicitly. This is a breaking change to the CLI shape — see migration note below.
