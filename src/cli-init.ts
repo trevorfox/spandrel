@@ -186,6 +186,40 @@ export function buildPluginJson(input: PluginManifestInput): string {
   );
 }
 
+export function buildMarketplaceJson(input: PluginManifestInput): string {
+  const owner = parseAuthor(input.author).name;
+  return (
+    JSON.stringify(
+      {
+        name: input.name,
+        owner: { name: owner },
+        plugins: [
+          { name: input.name, source: "./", description: input.description },
+        ],
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
+export function buildMcpJson(pluginName: string): string {
+  return (
+    JSON.stringify(
+      {
+        mcpServers: {
+          [pluginName]: {
+            command: "npx",
+            args: ["-y", "spandrel", "mcp", "${CLAUDE_PLUGIN_ROOT}/knowledge"],
+          },
+        },
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
 export function buildGraphReadme(name: string, description: string): string {
   return `# ${name}
 
