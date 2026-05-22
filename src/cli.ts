@@ -29,6 +29,7 @@ import { runMv, parseMvArgs } from "./cli-mv.js";
 import { runRm, parseRmArgs } from "./cli-rm.js";
 import { cliAudit } from "./cli-audit.js";
 import { cliEmbed } from "./cli-embed.js";
+import { validatePlugin, type Issue } from "./cli-validate-plugin.js";
 import { emitGraph } from "./compiler/emit-graph.js";
 import { renderNodeAsMarkdown } from "./web/render-node.js";
 import { extensionToNodePath } from "./cli-routing.js";
@@ -60,6 +61,8 @@ if (command === "--version" || command === "-v" || command === "version") {
   cliAudit(args.slice(1));
 } else if (command === "embed") {
   cliEmbed(args.slice(1));
+} else if (command === "validate-plugin") {
+  validatePluginCmd(args.slice(1));
 } else {
   console.log(`spandrel ${readPackageVersion()}
 
@@ -76,6 +79,7 @@ Commands:
   rm        Delete a node; use --cascade to strip dead links from referrers
   audit     Query and filter audit findings produced during compile
   embed     Populate the per-graph embedding store (Phase E1)
+  validate-plugin  Validate a Claude Code plugin scaffold (manifests + skills + hooks)
 
 Flags:
   --version, -v       Print the installed version and exit
@@ -557,6 +561,49 @@ async function init(argv: string[]) {
     console.log(`\nOptional: install the public framework-reference MCP:`);
     console.log(`  claude mcp add --transport http spandrel-docs https://mcp.spandrel.org/mcp`);
   }
+}
+
+async function validatePluginCmd(argv: string[]): Promise<void> {
+  const positional = argv.find((a) => !a.startsWith("--"));
+  const absDir = path.resolve(positional ?? process.cwd());
+
+  if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+    console.error(`No such directory: ${absDir}`);
+    process.exit(2);
+  }
+
+  const issues = await validatePlugin(absDir);
+
+  if (issues.length === 0) {
+    console.log(`[spandrel] Plugin at ${absDir} is well-formed (no issues found).`);
+    process.exit(0);
+  }
+
+  // Group by file for readable output.
+  const byFile = new Map<string, Issue[]>();
+  for (const i of issues) {
+    const arr = byFile.get(i.file) ?? [];
+    arr.push(i);
+    byFile.set(i.file, arr);
+  }
+
+  const isTTY = process.stdout.isTTY;
+  const red = (s: string) => (isTTY ? `\x1b[31m${s}\x1b[0m` : s);
+  const yellow = (s: string) => (isTTY ? `\x1b[33m${s}\x1b[0m` : s);
+
+  for (const [file, fileIssues] of byFile) {
+    console.error(`\n${file}:`);
+    for (const i of fileIssues) {
+      const tag = i.severity === "error" ? red("error") : yellow("warn ");
+      console.error(`  ${tag} [${i.rule}] ${i.message}`);
+      if (i.fix) console.error(`        fix: ${i.fix}`);
+    }
+  }
+
+  const errors = issues.filter((i) => i.severity === "error").length;
+  const warnings = issues.filter((i) => i.severity === "warning").length;
+  console.error(`\n${errors} error(s), ${warnings} warning(s).`);
+  process.exit(errors > 0 ? 2 : 0);
 }
 
 function initMcp(rootDir: string) {
