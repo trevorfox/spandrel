@@ -4,6 +4,24 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **`spandrel init` defaults to plugin mode.** The positional argument is now interpreted as the project *name* (creating a subdirectory) rather than a target directory path. Pass `--here` to init into the current directory explicitly. This is a breaking change to the CLI shape — see migration note below.
+
+### Added
+
+- **`--mode=plugin` (default) scaffolds a Claude Code plugin.** Produces `.claude-plugin/plugin.json` (with `version: "0.1.0"`), `.claude-plugin/marketplace.json` (self-reference `source: "./"`), `.mcp.json` (wires `spandrel mcp ${CLAUDE_PLUGIN_ROOT}/knowledge`), `README.md` (privacy-aware framing + version-bump discipline), `AGENTS.md` (procedural/knowledge split, path conventions, MCP tool naming), `skills/README.md` (skill layout + namespacing + client-vs-toolkit guidance), `.gitignore` (covers `.claude/`, skill-asset `node_modules/`/`.venv/`), and a nested `knowledge/` graph (no `knowledge/skills/` seed — skills are procedural).
+- **`--mode=graph` scaffolds a bare knowledge graph repo** (the previous default). Graph mode ships the GitHub Pages publish workflow by default; pass `--no-publish` to skip.
+- **`--with-publish` opts plugin mode into the GitHub Pages workflow.** Interactive mode asks before adding it with an explicit warning about exposing the graph as a public website; the default is *no*.
+- **Optional `--with-hook`** scaffolds `hooks/hooks.json` + `hooks/bootstrap-skills.sh`. The bootstrap script handles both `assets/package.json` (npm install) and `assets/requirements.txt` (venv + pip) symmetrically.
+- **Post-scaffold compile-check.** Init runs `compile` against the graph root (`./knowledge` in plugin mode, `./` in graph mode) and exits non-zero if it fails. Prevents shipping scaffolders that produce broken graphs.
+- **`--force` enables idempotent re-runs.** Adds only missing files; never overwrites. Without `--force`, init refuses to write into a non-empty directory.
+- **Plugin-mode post-init message** prints the marketplace install recipe (`/plugin marketplace add <owner>/<name>` → `/plugin install <name>@<name>`), the version-bump discipline (recipients only see updates when `plugin.json` `version` bumps; third-party marketplaces have auto-update off by default), and an optional install line for the public `spandrel-docs` MCP.
+
+### Migration
+
+`spandrel init my-thing` previously initialized into `./my-thing/` only when `my-thing` was a directory path. The same shape now interprets `my-thing` as the *name* and creates a `./my-thing/` subdirectory; the resulting layout is plugin mode by default. To init into the current directory explicitly, pass `--here`. To get the previous bare-graph behavior, pass `--mode=graph`.
+
 ## [0.10.0] — 2026-05-12
 
 Quality infrastructure release. Adds the full advisory audit stack (cheap heuristics → wiring → CLI → priority queue → collection schemas → detector noise reduction → task-fidelity harness), Phase E1 semantic infrastructure (embedding store + missing-link detection with a zero-setup local provider), and context-pack hygiene on the MCP wire surface. The throughline: shift from "the compiler tells you what's broken" to "the framework tells you what's *low signal* and helps you measure whether fixing it makes agents better at real tasks." Public TypeScript surface is unchanged; new CLI subcommands (`spandrel audit`, `spandrel embed`) are additive; MCP tool responses now omit null/empty fields. REST and typed consumers see no schema change.

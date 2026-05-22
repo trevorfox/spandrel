@@ -1,14 +1,184 @@
 import fs from "node:fs";
 import path from "node:path";
+import { compile } from "./compiler/compiler.js";
+
+export type InitMode = "graph" | "plugin";
 
 export interface InitOptions {
   name: string;
   description: string;
+  /** "graph" or "plugin"; defaults to "plugin" at the CLI handler. */
+  mode?: InitMode;
+  /** Init in cwd rather than creating a subdir. */
+  here?: boolean;
+  /** Additive scaffold over an existing directory; never overwrites files. */
+  force?: boolean;
+  /** Plugin-mode opt-in to the GitHub Pages publish workflow. */
+  withPublish?: boolean;
+  /** Graph-mode opt-out of the GitHub Pages publish workflow. */
+  noPublish?: boolean;
+  /** Plugin manifest author (e.g. "Name <email>"). */
+  author?: string;
+  /** Plugin manifest repository URL. */
+  repo?: string;
+  /** Skip publish workflow + CNAME. Plugin mode uses this for the nested knowledge/ subtree. */
+  publishWorkflow?: boolean;
+  /** Optional seed collection stems. Enumerated in index.md body to avoid `unlisted_child` warnings. */
+  seedCollections?: string[];
+  /** Write a README.md companion. Default true; plugin mode's nested knowledge/ scaffold sets this to false. */
+  readme?: boolean;
 }
 
 export interface InitResult {
   filesWritten: string[];
   alreadyInitialized: boolean;
+}
+
+/**
+ * Run a compile pass against a scaffolded graph root and throw a friendly
+ * error if it fails. The CLI handler picks the right root by mode
+ * (`./knowledge` in plugin mode, `./` in graph mode).
+ */
+export async function compileCheck(graphRoot: string): Promise<void> {
+  try {
+    await compile(graphRoot);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Scaffolded graph at ${graphRoot} failed to compile:\n  ${msg}\n` +
+        `This is a scaffolder bug — please file an issue with the output of:\n` +
+        `  spandrel compile ${graphRoot}`,
+    );
+  }
+}
+
+export interface PluginScaffoldOptions extends InitOptions {
+  withHook?: boolean;
+}
+
+export const PLUGIN_GITIGNORE = `node_modules/
+dist/
+.env*
+.DS_Store
+_audit/
+_notes/
+.claude/settings.json
+.claude/settings.local.json
+.claude/worktrees/
+skills/*/assets/node_modules/
+skills/*/assets/.venv/
+knowledge/_audit/
+knowledge/_notes/
+`;
+
+export function scaffoldPlugin(absDir: string, opts: PluginScaffoldOptions): InitResult {
+  if (opts.mode && opts.mode !== "plugin") {
+    throw new Error(`scaffoldPlugin called with mode=${opts.mode}`);
+  }
+
+  fs.mkdirSync(absDir, { recursive: true });
+
+  const filesWritten: string[] = [];
+  const write = (rel: string, contents: string, mode?: number) => {
+    const full = path.join(absDir, rel);
+    if (fs.existsSync(full)) return; // never overwrite
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, contents, mode != null ? { mode } : undefined);
+    filesWritten.push(rel);
+  };
+
+  const manifestInput: PluginManifestInput = {
+    name: opts.name,
+    description: opts.description,
+    author: opts.author,
+    repo: opts.repo,
+  };
+
+  write(".claude-plugin/plugin.json", buildPluginJson(manifestInput));
+  write(".claude-plugin/marketplace.json", buildMarketplaceJson(manifestInput));
+  write(".mcp.json", buildMcpJson(opts.name));
+  write("README.md", buildPluginReadme({ name: opts.name, description: opts.description }));
+  write("AGENTS.md", buildPluginAgentsMd({ name: opts.name, description: opts.description }));
+  write(".gitignore", PLUGIN_GITIGNORE);
+  write("skills/README.md", buildSkillsReadme());
+
+  if (opts.withHook) {
+    write("hooks/hooks.json", HOOKS_JSON);
+    write("hooks/bootstrap-skills.sh", BOOTSTRAP_SCRIPT, 0o755);
+  }
+
+  if (opts.withPublish) {
+    write(".github/workflows/publish.yml", PUBLISH_WORKFLOW);
+    write("CNAME", "");
+  }
+
+  // Scaffold the nested graph under knowledge/.
+  const knowledgeRoot = path.join(absDir, "knowledge");
+  const inner = scaffoldInit(knowledgeRoot, {
+    name: opts.name,
+    description: opts.description,
+    publishWorkflow: false,
+    readme: false,
+    seedCollections: ["reference"],
+  });
+  for (const f of inner.filesWritten) {
+    filesWritten.push(path.join("knowledge", f));
+  }
+
+  return { filesWritten, alreadyInitialized: false };
+}
+
+export interface ParsedInitArgs {
+  targetDir: string | undefined;
+  opts: Partial<InitOptions>;
+}
+
+/**
+ * Parse `spandrel init` argv into a (targetDir, opts) pair.
+ *
+ * Positional argument is captured as `targetDir`. The CLI handler decides
+ * whether to treat it as a name (creating a subdir) or a path (--here flow).
+ */
+export function parseInitArgs(argv: string[]): ParsedInitArgs {
+  let targetDir: string | undefined;
+  const opts: Partial<InitOptions> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--name") opts.name = argv[++i] ?? "";
+    else if (a.startsWith("--name=")) opts.name = a.slice("--name=".length);
+    else if (a === "--description") opts.description = argv[++i] ?? "";
+    else if (a.startsWith("--description=")) opts.description = a.slice("--description=".length);
+    else if (a === "--mode") opts.mode = argv[++i] as InitMode;
+    else if (a.startsWith("--mode=")) opts.mode = a.slice("--mode=".length) as InitMode;
+    else if (a === "--here") opts.here = true;
+    else if (a === "--force") opts.force = true;
+    else if (a === "--with-publish") opts.withPublish = true;
+    else if (a === "--no-publish") opts.noPublish = true;
+    else if (a === "--author") opts.author = argv[++i] ?? "";
+    else if (a.startsWith("--author=")) opts.author = a.slice("--author=".length);
+    else if (a === "--repo") opts.repo = argv[++i] ?? "";
+    else if (a.startsWith("--repo=")) opts.repo = a.slice("--repo=".length);
+    else if (!targetDir && !a.startsWith("--")) targetDir = a;
+  }
+  return { targetDir, opts };
+}
+
+/**
+ * Validate that a project name is kebab-case and within length bounds.
+ * Throws on invalid input.
+ */
+export function validateName(name: string): void {
+  if (!name || name.length === 0) {
+    throw new Error("Name is required.");
+  }
+  if (name.length > 64) {
+    throw new Error(`Name length must be ≤64 chars (got ${name.length}).`);
+  }
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
+    throw new Error(
+      `Name must be kebab-case (lowercase letters, digits, single hyphens; no leading/trailing hyphen). Got: "${name}".`
+    );
+  }
 }
 
 /**
@@ -83,29 +253,315 @@ function frontmatter(name: string, description: string): string {
 const needsQuote = (s: string) => /[:#\-\[\]{}&*!|>'"%@`]/.test(s) || s.startsWith(" ") || s.endsWith(" ");
 const q = (s: string) => (needsQuote(s) ? JSON.stringify(s) : s);
 
-export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
-  const rootIndex = path.join(absDir, "index.md");
-  if (fs.existsSync(rootIndex)) {
-    return { filesWritten: [], alreadyInitialized: true };
-  }
+export interface PluginManifestInput {
+  name: string;
+  description: string;
+  author?: string;
+  repo?: string;
+}
 
-  fs.mkdirSync(absDir, { recursive: true });
+function parseAuthor(s: string | undefined): { name: string; email: string } {
+  if (!s) return { name: "TODO", email: "TODO" };
+  const m = s.match(/^(.+?)\s*<(.+?)>\s*$/);
+  return m ? { name: m[1], email: m[2] } : { name: s, email: "TODO" };
+}
 
-  const filesWritten: string[] = [];
-  const write = (rel: string, contents: string) => {
-    const full = path.join(absDir, rel);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, contents);
-    filesWritten.push(rel);
-  };
+export function buildPluginJson(input: PluginManifestInput): string {
+  return (
+    JSON.stringify(
+      {
+        name: input.name,
+        version: "0.1.0",
+        description: input.description,
+        author: parseAuthor(input.author),
+        repository: input.repo ?? "TODO",
+        license: "UNLICENSED",
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
 
-  write("index.md", frontmatter(opts.name, opts.description) + "\n");
+export function buildMarketplaceJson(input: PluginManifestInput): string {
+  const owner = parseAuthor(input.author).name;
+  return (
+    JSON.stringify(
+      {
+        name: input.name,
+        owner: { name: owner },
+        plugins: [
+          { name: input.name, source: "./", description: input.description },
+        ],
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
 
-  write(".gitignore", "node_modules/\ndist/\n.env*\n.DS_Store\n");
+export function buildMcpJson(pluginName: string): string {
+  return (
+    JSON.stringify(
+      {
+        mcpServers: {
+          [pluginName]: {
+            command: "npx",
+            args: ["-y", "spandrel", "mcp", "${CLAUDE_PLUGIN_ROOT}/knowledge"],
+          },
+        },
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
 
-  // Scaffold _links/config.yaml — the link-type registry.
-  // Type names are self-explanatory; descriptions are offered for authors.
-  const linksConfigBody =
+export function buildPluginAgentsMd(input: { name: string; description: string }): string {
+  return `---
+name: "Agents — ${input.name}"
+description: ${q(input.description + " — operational guide for agents working in this repo.")}
+---
+
+# Agents — ${input.name}
+
+## 1. Dual nature
+
+This repo is both a **Spandrel graph** and a **Claude Code plugin**. The two consumers are complementary and non-conflicting:
+
+- Spandrel reads markdown under \`knowledge/\` as graph content.
+- Claude Code's plugin loader reads \`.claude-plugin/plugin.json\`, \`skills/*/SKILL.md\`, \`.mcp.json\`, and (optionally) \`hooks/\`.
+
+Spandrel ignores dotfiles and JSON configs; the plugin loader ignores arbitrary markdown outside its recognized directories.
+
+## 2. Procedural/knowledge split
+
+Top-level is the **procedural shell** (skills, hooks, manifests). \`knowledge/\` is the **graph**.
+
+Internal links inside graph nodes use **graph-root-relative** paths (\`/positioning/foo\`), **not** \`/knowledge/positioning/foo\`. The \`.mcp.json\` already points at \`\${CLAUDE_PLUGIN_ROOT}/knowledge\` as the graph root.
+
+## 3. Skill placement
+
+Plugin skills live at \`./skills/<name>/SKILL.md\` (procedural, outside the graph).
+
+Canonical layout: \`skills/<name>/SKILL.md\` + \`skills/<name>/assets/\` (code, with \`package.json\` and/or \`requirements.txt\` for the bootstrap hook) + content directories at the skill root (\`prompts/\`, \`_data/\`, etc.). The bootstrap hook only scans \`assets/\`.
+
+## 4. MCP tool naming
+
+Claude Code namespaces plugin-loaded MCP tools as \`mcp__plugin_<plugin>_<server>__<tool>\`. Skill prose should refer to "the attached Spandrel MCP" semantically rather than naming exact tools — exact names differ between plugin install and project-level \`.mcp.json\` install.
+
+## 5. Validation
+
+Before commit: \`npx spandrel compile ./knowledge\`. The compile-check operates on the graph root, not the plugin root.
+
+## 6. Plugin-as-format is Claude Code-only
+
+SKILL.md content and the MCP server travel to Cowork, Claude Desktop, and third-party clients independently, but the plugin install path does not.
+
+## 7. Structural-change propagation
+
+Renaming a \`knowledge/\` collection may require updating:
+
+- \`.mcp.json\` (paths)
+- \`.claude-plugin/plugin.json\` (descriptions or path-aware references)
+- \`.claude-plugin/marketplace.json\` (description)
+
+Recheck these three when restructuring.
+
+## 8. Link vocabulary
+
+TODO — list the typed edges this graph uses (defined in \`knowledge/_links/config.yaml\`). Don't invent new types without flagging the team.
+
+## 9. Conventions
+
+TODO — casing, frontmatter, link paths, gitignore specifics.
+
+## 10. Red lines
+
+TODO — graph-wide guardrails this repo enforces.
+
+## 11. When in doubt
+
+1. Check the domain \`AGENT.md\` for the collection you're touching (if one exists).
+2. Query this plugin's MCP for graph context.
+3. Query the public \`spandrel-docs\` MCP for framework reference: \`claude mcp add --transport http spandrel-docs https://mcp.spandrel.org/mcp\`.
+4. Run \`spandrel compile ./knowledge\` to see what the parser sees.
+5. Ask the user.
+
+## Forward-looking
+
+Per-collection \`AGENT.md\` files can extend this repo-wide \`AGENTS.md\` as craft layers mature (e.g. \`/positioning/AGENT\`, \`/marketing/AGENT\`).
+`;
+}
+
+export function buildPluginReadme(input: { name: string; description: string }): string {
+  return `# ${input.name}
+
+${input.description}
+
+> Repo access is by invitation. Contents may be confidential — do not redistribute outside the engagement.
+
+## Install (Claude Code)
+
+\`\`\`
+/plugin marketplace add <owner>/${input.name}
+/plugin install ${input.name}@${input.name}
+\`\`\`
+
+After install, this plugin's MCP server (\`${input.name}\`) attaches automatically and exposes the graph at \`\${CLAUDE_PLUGIN_ROOT}/knowledge\`.
+
+## Local development
+
+\`\`\`bash
+spandrel dev ./knowledge       # local viewer at http://localhost:4000
+spandrel compile ./knowledge   # one-shot compile, prints warnings
+\`\`\`
+
+## Layout
+
+- \`.claude-plugin/\` — plugin and marketplace manifests
+- \`.mcp.json\` — wires this plugin's MCP server
+- \`skills/\` — Claude Code skills (procedural)
+- \`hooks/\` — (optional) per-skill bootstrap on SessionStart
+- \`knowledge/\` — the Spandrel graph (the body of work)
+- \`AGENTS.md\` — operational guide for agents working in this repo
+
+## Update discipline
+
+Recipients only see new skills, hooks, or graph content when \`.claude-plugin/plugin.json\`'s \`version\` field bumps. Suggested semver:
+
+- \`0.1.0 → 0.1.1\` — content additions
+- \`0.2.0\` — new skill, hook, or breaking content rename
+- \`1.0.0\` — first stable release
+
+Third-party marketplaces have auto-update **off by default**, so recipients may need to run \`/plugin marketplace update ${input.name}\` to pull a bumped version.
+`;
+}
+
+export function buildSkillsReadme(): string {
+  return `# Skills
+
+This directory holds Claude Code skills that ship with this plugin.
+
+## Layout
+
+Each skill is a directory at \`skills/<name>/\`:
+
+- \`SKILL.md\` — the manifest the Claude Code plugin loader reads (required)
+- \`assets/\` — (optional) code-bearing dependencies for the skill
+- \`prompts/\`, \`_data/\`, ... — content directories at the skill root
+
+The bootstrap hook (if enabled, at \`hooks/bootstrap-skills.sh\`) only scans \`assets/\`. Skill content (prompts, fixtures, etc.) stays at the skill root.
+
+## SKILL.md frontmatter
+
+Use a lowercase name (letters, digits, hyphens; ≤64 chars). Description framed around *when* to invoke. Optional \`when_to_use\` for trigger phrases. Optional \`allowed-tools\` to pre-approve tools.
+
+\`\`\`yaml
+---
+name: lowercase-name
+description: "..."
+when_to_use: "..."
+allowed-tools: [Bash, Read]
+---
+\`\`\`
+
+## Invocation
+
+Plugin-loaded skills are invoked as \`/<plugin-name>:<skill-name>\`. With this plugin named \`my-plugin\` and a skill named \`generate-report\`, the invocation is \`/my-plugin:generate-report\`.
+
+## MCP tool namespacing
+
+When this plugin attaches its MCP server, tools are namespaced \`mcp__plugin_<plugin>_<server>__<tool>\`. With matching plugin and server names that becomes e.g. \`mcp__plugin_my-plugin_my-plugin__context\`.
+
+If the same MCP is attached at the project level via a top-level \`.mcp.json\` (not as a plugin), tools are namespaced \`mcp__<server>__<tool>\` — different namespace, same server.
+
+**Refer to the attached MCP semantically in skill prose** (e.g. "the attached Spandrel MCP") rather than naming exact tools. Skill authors who *do* need exact tool names (e.g. in \`allowed-tools\` frontmatter) should account for the namespace difference between install modes.
+
+## What belongs in this plugin vs. a separate toolkit
+
+This plugin is a **client/knowledge plugin**: it ships knowledge + the MCP + knowledge-only skills (authoring helpers, smoke tests).
+
+**Asset-production skills** — LinkedIn carousels, blog writers, slide decks, etc. — typically belong in a **separate content-toolkit plugin** (e.g. \`ea-content\`) rather than being bundled here. Reasons: the client doesn't need the agency's content-production IP, and the toolkit shouldn't be duplicated per-client.
+`;
+}
+
+export const HOOKS_JSON =
+  JSON.stringify(
+    {
+      hooks: {
+        SessionStart: [
+          {
+            matcher: "*",
+            hooks: [
+              {
+                type: "command",
+                command: "${CLAUDE_PLUGIN_ROOT}/hooks/bootstrap-skills.sh",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    null,
+    2,
+  ) + "\n";
+
+export const BOOTSTRAP_SCRIPT = `#!/usr/bin/env bash
+# Per-skill bootstrap on SessionStart. Idempotent; quiet on the happy path.
+# Handles Node (package.json → npm install) and Python (requirements.txt → venv + pip).
+set -euo pipefail
+
+ROOT="\${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)}"
+
+for skill_assets in "$ROOT"/skills/*/assets; do
+  [ -d "$skill_assets" ] || continue
+
+  if [ -f "$skill_assets/package.json" ] && [ ! -d "$skill_assets/node_modules" ]; then
+    (cd "$skill_assets" && npm install --no-fund --no-audit --silent) || true
+  fi
+
+  if [ -f "$skill_assets/requirements.txt" ] && [ ! -d "$skill_assets/.venv" ]; then
+    (
+      cd "$skill_assets" \\
+        && python3 -m venv .venv \\
+        && ./.venv/bin/pip install --quiet -r requirements.txt
+    ) || true
+  fi
+done
+`;
+
+export function buildGraphReadme(name: string, description: string): string {
+  return `# ${name}
+
+${description}
+
+## Quickstart
+
+\`\`\`bash
+spandrel dev .          # local viewer at http://localhost:4000
+spandrel compile .      # one-shot compile, prints warnings
+spandrel mcp .          # MCP server for agent clients (stdio)
+\`\`\`
+
+## What this is
+
+A Spandrel knowledge graph. Markdown files are nodes; frontmatter \`links\` define typed edges. See https://spandrel.org for the framework reference.
+
+## Authoring
+
+- Every file has \`name\` and \`description\` in frontmatter.
+- Directories with \`index.md\` are composite nodes (containers).
+- Standalone \`.md\` files are leaf nodes.
+
+## Publishing
+
+Push to a GitHub repo. The included \`.github/workflows/publish.yml\` deploys the graph as a static site on GitHub Pages.
+`;
+}
+
+export function buildLinksConfig(): string {
+  return (
     `# Link-type registry. The YAML key is the canonical type name (the\n` +
     `# stem that frontmatter \`links[].type:\` values reference). Descriptions\n` +
     `# are optional — type names should be self-explanatory.\n` +
@@ -120,17 +576,59 @@ export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
     `types:\n` +
     BASELINE_LINK_TYPES.map(
       (lt) => `  ${lt.stem}:\n    description: ${q(lt.description)}\n`
-    ).join("");
+    ).join("")
+  );
+}
 
-  write("_links/config.yaml", linksConfigBody);
+export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
+  const rootIndex = path.join(absDir, "index.md");
+  if (fs.existsSync(rootIndex) && !opts.force) {
+    return { filesWritten: [], alreadyInitialized: true };
+  }
 
-  write(".github/workflows/publish.yml", PUBLISH_WORKFLOW);
+  fs.mkdirSync(absDir, { recursive: true });
 
-  // Empty CNAME placeholder — users replace the contents with their apex or
-  // subdomain when they wire up a custom domain. An unwritten file would be
-  // less discoverable; a zero-byte one shows up in `ls` and the publish
-  // pipeline safely no-ops when it's empty.
-  write("CNAME", "");
+  const filesWritten: string[] = [];
+  const write = (rel: string, contents: string) => {
+    const full = path.join(absDir, rel);
+    if (fs.existsSync(full)) return; // never overwrite
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, contents);
+    filesWritten.push(rel);
+  };
+
+  // index.md — optionally enumerate seed collections in body to avoid
+  // `unlisted_child` warnings on first compile.
+  const seeds = opts.seedCollections ?? [];
+  const indexBody =
+    seeds.length > 0
+      ? `\n## Collections\n\n${seeds
+          .map((s) => `- [\`${s}/\`](./${s}) — *placeholder, delete if not needed*`)
+          .join("\n")}\n`
+      : "\n";
+  write("index.md", frontmatter(opts.name, opts.description) + indexBody);
+  if (opts.readme !== false) {
+    write("README.md", buildGraphReadme(opts.name, opts.description));
+  }
+
+  write(".gitignore", "node_modules/\ndist/\n.env*\n.DS_Store\n_audit/\n_notes/\n");
+  write("_links/config.yaml", buildLinksConfig());
+
+  // Optional seed collections — empty index.md placeholders.
+  for (const stem of seeds) {
+    write(
+      `${stem}/index.md`,
+      frontmatter(stem, `${stem} collection — placeholder, delete if not needed.`) +
+        "\n"
+    );
+  }
+
+  // Publish workflow + CNAME default ON, suppressed by publishWorkflow: false
+  // (plugin mode uses this for the nested knowledge/ subtree).
+  if (opts.publishWorkflow !== false) {
+    write(".github/workflows/publish.yml", PUBLISH_WORKFLOW);
+    write("CNAME", "");
+  }
 
   return { filesWritten, alreadyInitialized: false };
 }

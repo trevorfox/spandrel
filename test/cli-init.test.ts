@@ -151,7 +151,7 @@ describe("spandrel init — compilability", () => {
     rmrf(root);
   });
 
-  it("produces a graph that compiles cleanly: 1 node, no warnings, 10 linkTypes", async () => {
+  it("produces a graph that compiles cleanly: root + README companion, no warnings, 10 linkTypes", async () => {
     scaffoldInit(root, {
       name: "Test Graph",
       description: "A graph for verifying init output",
@@ -163,9 +163,63 @@ describe("spandrel init — compilability", () => {
     const linkTypes = await store.getLinkTypes();
 
     expect(warnings).toHaveLength(0);
-    // After init, only the root index node exists (linkTypes/ was removed)
-    expect(nodes).toHaveLength(1);
+    // Root index + README companion node
+    expect(nodes).toHaveLength(2);
+    const paths = new Set(nodes.map((n) => n.path));
+    expect(paths.has("/")).toBe(true);
+    expect(paths.has("/README")).toBe(true);
     // Registry has 10 baseline types
     expect(linkTypes.size).toBe(10);
+  });
+
+  it("omits publish workflow when publishWorkflow=false", () => {
+    scaffoldInit(root, { name: "x", description: "y", publishWorkflow: false });
+    expect(fs.existsSync(path.join(root, ".github/workflows/publish.yml"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "CNAME"))).toBe(false);
+  });
+
+  it("writes publish workflow by default (publishWorkflow undefined)", () => {
+    scaffoldInit(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, ".github/workflows/publish.yml"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "CNAME"))).toBe(true);
+  });
+
+  it("enumerates seed collections in index.md body when provided", () => {
+    scaffoldInit(root, {
+      name: "x",
+      description: "y",
+      seedCollections: ["reference"],
+    });
+    const body = fs.readFileSync(path.join(root, "index.md"), "utf-8");
+    expect(body).toContain("- [`reference/`](./reference)");
+  });
+
+  it("creates an index.md for each seed collection", () => {
+    scaffoldInit(root, {
+      name: "x",
+      description: "y",
+      seedCollections: ["reference"],
+    });
+    expect(fs.existsSync(path.join(root, "reference/index.md"))).toBe(true);
+  });
+
+  it("writes README.md with the three-command quickstart", () => {
+    scaffoldInit(root, { name: "Acme KG", description: "Acme knowledge" });
+    const readme = fs.readFileSync(path.join(root, "README.md"), "utf-8");
+    expect(readme).toContain("Acme KG");
+    expect(readme).toContain("spandrel dev");
+    expect(readme).toContain("spandrel compile");
+    expect(readme).toContain("spandrel mcp");
+  });
+
+  it("scaffold + reference seed compiles with no warnings", async () => {
+    scaffoldInit(root, {
+      name: "x",
+      description: "y",
+      seedCollections: ["reference"],
+    });
+    const store = await compile(root);
+    const warnings = await store.getWarnings();
+    expect(warnings).toHaveLength(0);
   });
 });

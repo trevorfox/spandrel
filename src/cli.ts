@@ -14,7 +14,16 @@ import { AccessPolicy } from "./access/policy.js";
 import type { Actor } from "./access/types.js";
 import { createRestRouter } from "./rest/router.js";
 import { createNodeAdapter } from "./rest/node-adapter.js";
-import { scaffoldInit, type InitOptions } from "./cli-init.js";
+import {
+  scaffoldInit,
+  scaffoldPlugin,
+  parseInitArgs,
+  validateName,
+  compileCheck,
+  type InitMode,
+  type InitOptions,
+  type InitResult,
+} from "./cli-init.js";
 import { publish, parsePublishArgs, resolveBundleDir } from "./cli-publish.js";
 import { runMv, parseMvArgs } from "./cli-mv.js";
 import { runRm, parseRmArgs } from "./cli-rm.js";
@@ -421,62 +430,133 @@ function parsePositional(argv: string[]): string {
   return process.cwd();
 }
 
-function parseInitArgs(argv: string[]): { targetDir: string; opts: Partial<InitOptions> } {
-  let targetDir: string | undefined;
-  const opts: Partial<InitOptions> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--name" || a === "--description") {
-      const key = a === "--name" ? "name" : "description";
-      opts[key] = argv[++i] ?? "";
-    } else if (a.startsWith("--name=")) {
-      opts.name = a.slice("--name=".length);
-    } else if (a.startsWith("--description=")) {
-      opts.description = a.slice("--description=".length);
-    } else if (!targetDir && !a.startsWith("--")) {
-      targetDir = a;
-    }
-  }
-  return { targetDir: targetDir ?? process.cwd(), opts };
-}
-
 async function init(argv: string[]) {
-  const { targetDir, opts } = parseInitArgs(argv);
-  const absDir = path.resolve(targetDir);
+  const { targetDir: posArg, opts } = parseInitArgs(argv);
 
-  if (fs.existsSync(path.join(absDir, "index.md"))) {
-    console.log(`Already a Spandrel graph at ${absDir}. Nothing to do.`);
-    process.exit(0);
+  const mode: InitMode = opts.mode ?? "plugin";
+  const here = opts.here === true;
+
+  // Resolve target directory: --here → cwd, positional → subdir, fallback → cwd.
+  let absDir: string;
+  if (here) {
+    absDir = process.cwd();
+  } else if (posArg) {
+    absDir = path.resolve(process.cwd(), posArg);
+  } else {
+    absDir = process.cwd();
   }
 
-  let name = opts.name;
+  // Refuse non-empty unless --force.
+  const exists = fs.existsSync(absDir);
+  const isNonEmpty = exists && fs.readdirSync(absDir).length > 0;
+  if (isNonEmpty && !opts.force) {
+    console.error(
+      `Refusing to init into a non-empty directory: ${absDir}\n` +
+        `Pass --force to add only missing files (never overwrites), or choose a different target.`,
+    );
+    process.exit(2);
+  }
+
+  // Resolve name + description. Positional (when not --here) doubles as the name.
+  let name = opts.name ?? (here ? undefined : posArg);
   let description = opts.description;
 
   if (!name || !description) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     try {
-      if (!name) name = (await rl.question("Graph name: ")).trim();
+      if (!name) name = (await rl.question("Name (kebab-case): ")).trim();
       if (!description) description = (await rl.question("Description: ")).trim();
     } finally {
       rl.close();
     }
   }
 
-  if (!name) name = path.basename(absDir) || "My Knowledge Graph";
+  if (!name) name = path.basename(absDir) || "my-graph";
   if (!description) description = "A Spandrel knowledge graph.";
 
-  const result = scaffoldInit(absDir, { name, description });
+  try {
+    validateName(name);
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(2);
+  }
 
-  console.log(`[spandrel] Created knowledge repo at ${absDir}`);
+  // Plugin-mode publish prompt (default: no).
+  let withPublish = opts.withPublish === true;
+  if (mode === "plugin" && opts.withPublish == null && opts.noPublish == null && !opts.force) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const ans = (
+        await rl.question(
+          "Add GitHub Pages publishing? This will deploy your knowledge graph as a *public website* on every push to `main`. Only enable if your graph contains no private or client-confidential content. [y/N]: ",
+        )
+      )
+        .trim()
+        .toLowerCase();
+      withPublish = ans === "y" || ans === "yes";
+    } finally {
+      rl.close();
+    }
+  }
+
+  // Scaffold.
+  let result: InitResult;
+  let graphRoot: string;
+  if (mode === "plugin") {
+    result = scaffoldPlugin(absDir, {
+      name,
+      description,
+      mode,
+      withPublish,
+      author: opts.author,
+      repo: opts.repo,
+    });
+    graphRoot = path.join(absDir, "knowledge");
+  } else {
+    const publishWorkflow = opts.noPublish !== true;
+    result = scaffoldInit(absDir, {
+      name,
+      description,
+      publishWorkflow,
+      seedCollections: ["reference"],
+    });
+    graphRoot = absDir;
+  }
+
+  // Compile-check.
+  try {
+    await compileCheck(graphRoot);
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(3);
+  }
+
+  // Post-init message.
+  const relDir = path.relative(process.cwd(), absDir) || ".";
+  console.log(`\n[spandrel] Created ${mode} at ${absDir}`);
   console.log(`  ${result.filesWritten.length} files written`);
-  console.log(`
-Next steps:
-  1. Edit index.md to describe your graph
-  2. Add collections (directories with index.md) for your domain's entity types
-  3. Compile:  spandrel compile ${absDir}
-  4. Serve:    spandrel dev ${absDir}
-  5. MCP:      spandrel init-mcp ${absDir}
-`);
+  console.log(`\nNext steps:`);
+  console.log(`  cd ${relDir}`);
+  if (mode === "plugin") {
+    console.log(`  spandrel compile ./knowledge`);
+    console.log(`  spandrel dev ./knowledge`);
+  } else {
+    console.log(`  spandrel compile .`);
+    console.log(`  spandrel dev .`);
+  }
+  if (mode === "plugin") {
+    console.log(`\nWhen ready to ship:`);
+    console.log(`  Push to GitHub, then recipients install with:`);
+    console.log(`    /plugin marketplace add <owner>/${name}`);
+    console.log(`    /plugin install ${name}@${name}`);
+    console.log(`\nUpdate discipline:`);
+    console.log(`  Bump .claude-plugin/plugin.json "version" so recipients see updates.`);
+    console.log(`  Suggested semver: 0.1.0 → 0.1.1 (content), 0.2.0 (new skill), 1.0.0 (stable).`);
+    console.log(`  Third-party marketplaces have auto-update OFF — recipients may need:`);
+    console.log(`    /plugin marketplace update ${name}`);
+    console.log(`\nOptional: install the public framework-reference MCP:`);
+    console.log(`  claude mcp add --transport http spandrel-docs https://mcp.spandrel.org/mcp`);
+  }
 }
 
 function initMcp(rootDir: string) {
