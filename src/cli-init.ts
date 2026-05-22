@@ -156,6 +156,36 @@ function frontmatter(name: string, description: string): string {
 const needsQuote = (s: string) => /[:#\-\[\]{}&*!|>'"%@`]/.test(s) || s.startsWith(" ") || s.endsWith(" ");
 const q = (s: string) => (needsQuote(s) ? JSON.stringify(s) : s);
 
+export interface PluginManifestInput {
+  name: string;
+  description: string;
+  author?: string;
+  repo?: string;
+}
+
+function parseAuthor(s: string | undefined): { name: string; email: string } {
+  if (!s) return { name: "TODO", email: "TODO" };
+  const m = s.match(/^(.+?)\s*<(.+?)>\s*$/);
+  return m ? { name: m[1], email: m[2] } : { name: s, email: "TODO" };
+}
+
+export function buildPluginJson(input: PluginManifestInput): string {
+  return (
+    JSON.stringify(
+      {
+        name: input.name,
+        version: "0.1.0",
+        description: input.description,
+        author: parseAuthor(input.author),
+        repository: input.repo ?? "TODO",
+        license: "UNLICENSED",
+      },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
 export function buildGraphReadme(name: string, description: string): string {
   return `# ${name}
 
