@@ -389,6 +389,51 @@ This plugin is a **client/knowledge plugin**: it ships knowledge + the MCP + kno
 `;
 }
 
+export const HOOKS_JSON =
+  JSON.stringify(
+    {
+      hooks: {
+        SessionStart: [
+          {
+            matcher: "*",
+            hooks: [
+              {
+                type: "command",
+                command: "${CLAUDE_PLUGIN_ROOT}/hooks/bootstrap-skills.sh",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    null,
+    2,
+  ) + "\n";
+
+export const BOOTSTRAP_SCRIPT = `#!/usr/bin/env bash
+# Per-skill bootstrap on SessionStart. Idempotent; quiet on the happy path.
+# Handles Node (package.json → npm install) and Python (requirements.txt → venv + pip).
+set -euo pipefail
+
+ROOT="\${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)}"
+
+for skill_assets in "$ROOT"/skills/*/assets; do
+  [ -d "$skill_assets" ] || continue
+
+  if [ -f "$skill_assets/package.json" ] && [ ! -d "$skill_assets/node_modules" ]; then
+    (cd "$skill_assets" && npm install --no-fund --no-audit --silent) || true
+  fi
+
+  if [ -f "$skill_assets/requirements.txt" ] && [ ! -d "$skill_assets/.venv" ]; then
+    (
+      cd "$skill_assets" \\
+        && python3 -m venv .venv \\
+        && ./.venv/bin/pip install --quiet -r requirements.txt
+    ) || true
+  fi
+done
+`;
+
 export function buildGraphReadme(name: string, description: string): string {
   return `# ${name}
 
