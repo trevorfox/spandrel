@@ -59,3 +59,41 @@ describe("buildPluginJson", () => {
     expect(json.license).toBe("UNLICENSED");
   });
 });
+
+describe("buildMarketplaceJson", () => {
+  it("produces single-plugin self-reference shape", () => {
+    const json = JSON.parse(
+      buildMarketplaceJson({
+        name: "my-plugin",
+        description: "x",
+        author: "Trevor",
+      })
+    );
+    expect(json.name).toBe("my-plugin");
+    expect(json.owner.name).toBe("Trevor");
+    expect(json.plugins).toHaveLength(1);
+    expect(json.plugins[0]).toEqual({
+      name: "my-plugin",
+      source: "./",
+      description: "x",
+    });
+  });
+
+  it("falls back to TODO when author absent", () => {
+    const json = JSON.parse(buildMarketplaceJson({ name: "x", description: "y" }));
+    expect(json.owner.name).toBe("TODO");
+  });
+});
+
+describe("buildMcpJson", () => {
+  it("wires spandrel mcp at CLAUDE_PLUGIN_ROOT/knowledge", () => {
+    const json = JSON.parse(buildMcpJson("my-plugin"));
+    expect(json.mcpServers["my-plugin"].command).toBe("npx");
+    expect(json.mcpServers["my-plugin"].args).toEqual([
+      "-y",
+      "spandrel",
+      "mcp",
+      "${CLAUDE_PLUGIN_ROOT}/knowledge",
+    ]);
+  });
+});
