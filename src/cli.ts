@@ -14,7 +14,7 @@ import { AccessPolicy } from "./access/policy.js";
 import type { Actor } from "./access/types.js";
 import { createRestRouter } from "./rest/router.js";
 import { createNodeAdapter } from "./rest/node-adapter.js";
-import { scaffoldInit, type InitOptions } from "./cli-init.js";
+import { scaffoldInit, parseInitArgs, type InitOptions } from "./cli-init.js";
 import { publish, parsePublishArgs, resolveBundleDir } from "./cli-publish.js";
 import { runMv, parseMvArgs } from "./cli-mv.js";
 import { runRm, parseRmArgs } from "./cli-rm.js";
@@ -421,28 +421,9 @@ function parsePositional(argv: string[]): string {
   return process.cwd();
 }
 
-function parseInitArgs(argv: string[]): { targetDir: string; opts: Partial<InitOptions> } {
-  let targetDir: string | undefined;
-  const opts: Partial<InitOptions> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--name" || a === "--description") {
-      const key = a === "--name" ? "name" : "description";
-      opts[key] = argv[++i] ?? "";
-    } else if (a.startsWith("--name=")) {
-      opts.name = a.slice("--name=".length);
-    } else if (a.startsWith("--description=")) {
-      opts.description = a.slice("--description=".length);
-    } else if (!targetDir && !a.startsWith("--")) {
-      targetDir = a;
-    }
-  }
-  return { targetDir: targetDir ?? process.cwd(), opts };
-}
-
 async function init(argv: string[]) {
   const { targetDir, opts } = parseInitArgs(argv);
-  const absDir = path.resolve(targetDir);
+  const absDir = path.resolve(targetDir ?? process.cwd());
 
   if (fs.existsSync(path.join(absDir, "index.md"))) {
     console.log(`Already a Spandrel graph at ${absDir}. Nothing to do.`);
