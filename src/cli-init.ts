@@ -31,6 +31,81 @@ export interface InitResult {
   alreadyInitialized: boolean;
 }
 
+export interface PluginScaffoldOptions extends InitOptions {
+  withHook?: boolean;
+}
+
+export const PLUGIN_GITIGNORE = `node_modules/
+dist/
+.env*
+.DS_Store
+_audit/
+_notes/
+.claude/settings.json
+.claude/settings.local.json
+.claude/worktrees/
+skills/*/assets/node_modules/
+skills/*/assets/.venv/
+knowledge/_audit/
+knowledge/_notes/
+`;
+
+export function scaffoldPlugin(absDir: string, opts: PluginScaffoldOptions): InitResult {
+  if (opts.mode && opts.mode !== "plugin") {
+    throw new Error(`scaffoldPlugin called with mode=${opts.mode}`);
+  }
+
+  fs.mkdirSync(absDir, { recursive: true });
+
+  const filesWritten: string[] = [];
+  const write = (rel: string, contents: string, mode?: number) => {
+    const full = path.join(absDir, rel);
+    if (fs.existsSync(full)) return; // never overwrite
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, contents, mode != null ? { mode } : undefined);
+    filesWritten.push(rel);
+  };
+
+  const manifestInput: PluginManifestInput = {
+    name: opts.name,
+    description: opts.description,
+    author: opts.author,
+    repo: opts.repo,
+  };
+
+  write(".claude-plugin/plugin.json", buildPluginJson(manifestInput));
+  write(".claude-plugin/marketplace.json", buildMarketplaceJson(manifestInput));
+  write(".mcp.json", buildMcpJson(opts.name));
+  write("README.md", buildPluginReadme({ name: opts.name, description: opts.description }));
+  write("AGENTS.md", buildPluginAgentsMd({ name: opts.name, description: opts.description }));
+  write(".gitignore", PLUGIN_GITIGNORE);
+  write("skills/README.md", buildSkillsReadme());
+
+  if (opts.withHook) {
+    write("hooks/hooks.json", HOOKS_JSON);
+    write("hooks/bootstrap-skills.sh", BOOTSTRAP_SCRIPT, 0o755);
+  }
+
+  if (opts.withPublish) {
+    write(".github/workflows/publish.yml", PUBLISH_WORKFLOW);
+    write("CNAME", "");
+  }
+
+  // Scaffold the nested graph under knowledge/.
+  const knowledgeRoot = path.join(absDir, "knowledge");
+  const inner = scaffoldInit(knowledgeRoot, {
+    name: opts.name,
+    description: opts.description,
+    publishWorkflow: false,
+    seedCollections: ["reference"],
+  });
+  for (const f of inner.filesWritten) {
+    filesWritten.push(path.join("knowledge", f));
+  }
+
+  return { filesWritten, alreadyInitialized: false };
+}
+
 export interface ParsedInitArgs {
   targetDir: string | undefined;
   opts: Partial<InitOptions>;

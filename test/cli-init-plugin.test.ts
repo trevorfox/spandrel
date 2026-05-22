@@ -152,6 +152,79 @@ describe("buildPluginReadme", () => {
   });
 });
 
+describe("scaffoldPlugin", () => {
+  let root: string;
+  beforeEach(() => {
+    root = createTempDir();
+  });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("writes plugin manifests at root", () => {
+    scaffoldPlugin(root, { name: "my-plugin", description: "x" });
+    expect(fs.existsSync(path.join(root, ".claude-plugin/plugin.json"))).toBe(true);
+    expect(fs.existsSync(path.join(root, ".claude-plugin/marketplace.json"))).toBe(true);
+    expect(fs.existsSync(path.join(root, ".mcp.json"))).toBe(true);
+  });
+
+  it("writes README.md, AGENTS.md, .gitignore at root", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "README.md"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "AGENTS.md"))).toBe(true);
+    expect(fs.existsSync(path.join(root, ".gitignore"))).toBe(true);
+  });
+
+  it("writes skills/README.md placeholder", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "skills/README.md"))).toBe(true);
+  });
+
+  it("scaffolds knowledge/ as a graph (index.md + _links + reference/)", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "knowledge/index.md"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "knowledge/_links/config.yaml"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "knowledge/reference/index.md"))).toBe(true);
+  });
+
+  it("does NOT scaffold knowledge/skills/ (procedural skills live at plugin root)", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "knowledge/skills"))).toBe(false);
+  });
+
+  it("does NOT scaffold publish workflow under knowledge/", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "knowledge/.github"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "knowledge/CNAME"))).toBe(false);
+  });
+
+  it("scaffolds publish workflow at plugin root when withPublish=true", () => {
+    scaffoldPlugin(root, { name: "x", description: "y", withPublish: true });
+    expect(fs.existsSync(path.join(root, ".github/workflows/publish.yml"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "CNAME"))).toBe(true);
+  });
+
+  it("scaffolds hooks/ only when withHook=true", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "hooks"))).toBe(false);
+
+    const root2 = createTempDir();
+    scaffoldPlugin(root2, { name: "x", description: "y", withHook: true });
+    expect(fs.existsSync(path.join(root2, "hooks/hooks.json"))).toBe(true);
+    expect(fs.existsSync(path.join(root2, "hooks/bootstrap-skills.sh"))).toBe(true);
+    fs.rmSync(root2, { recursive: true, force: true });
+  });
+
+  it("plugin-mode .gitignore covers .claude/ and skill-asset deps", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    const gi = fs.readFileSync(path.join(root, ".gitignore"), "utf-8");
+    expect(gi).toContain(".claude/settings.json");
+    expect(gi).toContain(".claude/settings.local.json");
+    expect(gi).toContain("skills/*/assets/node_modules/");
+    expect(gi).toContain("skills/*/assets/.venv/");
+  });
+});
+
 describe("hooks templates", () => {
   it("hooks.json binds bootstrap-skills.sh to SessionStart", () => {
     const json = JSON.parse(HOOKS_JSON);
