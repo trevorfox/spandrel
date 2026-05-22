@@ -4,6 +4,14 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-05-22
+
+Adds `spandrel validate-plugin [path]` — a structural validator for Claude Code plugin shells (the layer `spandrel compile` doesn't touch). Verifies `.claude-plugin/plugin.json`, `marketplace.json`, `.mcp.json`, hooks, and `skills/*/SKILL.md` frontmatter, then cross-checks that the manifests agree on plugin name. Exits non-zero on real errors; advisory-style warnings flag convention deviations. No existing surfaces changed.
+
+### Added
+
+- **`spandrel validate-plugin [path]`** new CLI subcommand. Returns structured issues across `.claude-plugin/{plugin,marketplace}.json`, `.mcp.json`, optional `hooks/`, and `skills/*/SKILL.md`. Errors: missing/malformed manifests, broken cross-references, missing `knowledge/`, non-executable hook scripts, missing SKILL.md frontmatter. Warnings: server-key/plugin-name convention deviations. Output is grouped by file with rule IDs, severity tags, and optional one-line fix suggestions.
+
 ## [0.11.0] — 2026-05-22
 
 Plugin-scaffolding release. `spandrel init` now scaffolds Claude Code plugins by default — `.claude-plugin/` manifests, `.mcp.json` wired to a nested `knowledge/` graph, optional `hooks/` with a dual-language (Node + Python) bootstrap script, `AGENTS.md` covering the procedural/knowledge split and MCP namespacing, and a privacy-aware `README.md`. Graph mode is preserved under `--mode=graph` with a new `--no-publish` opt-out and a quickstart `README.md`. Post-scaffold compile-check exits non-zero if the scaffolded graph doesn't compile. CLI shape change: the positional argument is now the project name (creates a subdirectory) rather than a target path; `--here` covers the in-place case. See migration note below.
