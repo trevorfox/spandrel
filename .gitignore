@@ -5,6 +5,7 @@ _site/
 .claude/*
 !.claude/skills/
 _notes/
+_planning/
 ROADMAP.md
 CLAUDE.local.md
 test/fidelity/cache/
