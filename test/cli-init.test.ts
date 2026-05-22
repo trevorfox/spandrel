@@ -168,4 +168,46 @@ describe("spandrel init — compilability", () => {
     // Registry has 10 baseline types
     expect(linkTypes.size).toBe(10);
   });
+
+  it("omits publish workflow when publishWorkflow=false", () => {
+    scaffoldInit(root, { name: "x", description: "y", publishWorkflow: false });
+    expect(fs.existsSync(path.join(root, ".github/workflows/publish.yml"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "CNAME"))).toBe(false);
+  });
+
+  it("writes publish workflow by default (publishWorkflow undefined)", () => {
+    scaffoldInit(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, ".github/workflows/publish.yml"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "CNAME"))).toBe(true);
+  });
+
+  it("enumerates seed collections in index.md body when provided", () => {
+    scaffoldInit(root, {
+      name: "x",
+      description: "y",
+      seedCollections: ["reference"],
+    });
+    const body = fs.readFileSync(path.join(root, "index.md"), "utf-8");
+    expect(body).toContain("- [`reference/`](./reference)");
+  });
+
+  it("creates an index.md for each seed collection", () => {
+    scaffoldInit(root, {
+      name: "x",
+      description: "y",
+      seedCollections: ["reference"],
+    });
+    expect(fs.existsSync(path.join(root, "reference/index.md"))).toBe(true);
+  });
+
+  it("scaffold + reference seed compiles with no warnings", async () => {
+    scaffoldInit(root, {
+      name: "x",
+      description: "y",
+      seedCollections: ["reference"],
+    });
+    const store = await compile(root);
+    const warnings = await store.getWarnings();
+    expect(warnings).toHaveLength(0);
+  });
 });
