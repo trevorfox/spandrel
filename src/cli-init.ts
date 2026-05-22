@@ -1,14 +1,48 @@
 import fs from "node:fs";
 import path from "node:path";
 
+export type InitMode = "graph" | "plugin";
+
 export interface InitOptions {
   name: string;
   description: string;
+  /** "graph" or "plugin"; defaults to "plugin" at the CLI handler. */
+  mode?: InitMode;
+  /** Init in cwd rather than creating a subdir. */
+  here?: boolean;
+  /** Additive scaffold over an existing directory; never overwrites files. */
+  force?: boolean;
+  /** Plugin-mode opt-in to the GitHub Pages publish workflow. */
+  withPublish?: boolean;
+  /** Graph-mode opt-out of the GitHub Pages publish workflow. */
+  noPublish?: boolean;
+  /** Plugin manifest author (e.g. "Name <email>"). */
+  author?: string;
+  /** Plugin manifest repository URL. */
+  repo?: string;
 }
 
 export interface InitResult {
   filesWritten: string[];
   alreadyInitialized: boolean;
+}
+
+/**
+ * Validate that a project name is kebab-case and within length bounds.
+ * Throws on invalid input.
+ */
+export function validateName(name: string): void {
+  if (!name || name.length === 0) {
+    throw new Error("Name is required.");
+  }
+  if (name.length > 64) {
+    throw new Error(`Name length must be ≤64 chars (got ${name.length}).`);
+  }
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
+    throw new Error(
+      `Name must be kebab-case (lowercase letters, digits, single hyphens; no leading/trailing hyphen). Got: "${name}".`
+    );
+  }
 }
 
 /**
