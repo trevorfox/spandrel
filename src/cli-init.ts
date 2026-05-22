@@ -220,6 +220,175 @@ export function buildMcpJson(pluginName: string): string {
   );
 }
 
+export function buildPluginAgentsMd(input: { name: string; description: string }): string {
+  return `---
+name: "Agents — ${input.name}"
+description: ${q(input.description + " — operational guide for agents working in this repo.")}
+---
+
+# Agents — ${input.name}
+
+## 1. Dual nature
+
+This repo is both a **Spandrel graph** and a **Claude Code plugin**. The two consumers are complementary and non-conflicting:
+
+- Spandrel reads markdown under \`knowledge/\` as graph content.
+- Claude Code's plugin loader reads \`.claude-plugin/plugin.json\`, \`skills/*/SKILL.md\`, \`.mcp.json\`, and (optionally) \`hooks/\`.
+
+Spandrel ignores dotfiles and JSON configs; the plugin loader ignores arbitrary markdown outside its recognized directories.
+
+## 2. Procedural/knowledge split
+
+Top-level is the **procedural shell** (skills, hooks, manifests). \`knowledge/\` is the **graph**.
+
+Internal links inside graph nodes use **graph-root-relative** paths (\`/positioning/foo\`), **not** \`/knowledge/positioning/foo\`. The \`.mcp.json\` already points at \`\${CLAUDE_PLUGIN_ROOT}/knowledge\` as the graph root.
+
+## 3. Skill placement
+
+Plugin skills live at \`./skills/<name>/SKILL.md\` (procedural, outside the graph).
+
+Canonical layout: \`skills/<name>/SKILL.md\` + \`skills/<name>/assets/\` (code, with \`package.json\` and/or \`requirements.txt\` for the bootstrap hook) + content directories at the skill root (\`prompts/\`, \`_data/\`, etc.). The bootstrap hook only scans \`assets/\`.
+
+## 4. MCP tool naming
+
+Claude Code namespaces plugin-loaded MCP tools as \`mcp__plugin_<plugin>_<server>__<tool>\`. Skill prose should refer to "the attached Spandrel MCP" semantically rather than naming exact tools — exact names differ between plugin install and project-level \`.mcp.json\` install.
+
+## 5. Validation
+
+Before commit: \`npx spandrel compile ./knowledge\`. The compile-check operates on the graph root, not the plugin root.
+
+## 6. Plugin-as-format is Claude Code-only
+
+SKILL.md content and the MCP server travel to Cowork, Claude Desktop, and third-party clients independently, but the plugin install path does not.
+
+## 7. Structural-change propagation
+
+Renaming a \`knowledge/\` collection may require updating:
+
+- \`.mcp.json\` (paths)
+- \`.claude-plugin/plugin.json\` (descriptions or path-aware references)
+- \`.claude-plugin/marketplace.json\` (description)
+
+Recheck these three when restructuring.
+
+## 8. Link vocabulary
+
+TODO — list the typed edges this graph uses (defined in \`knowledge/_links/config.yaml\`). Don't invent new types without flagging the team.
+
+## 9. Conventions
+
+TODO — casing, frontmatter, link paths, gitignore specifics.
+
+## 10. Red lines
+
+TODO — graph-wide guardrails this repo enforces.
+
+## 11. When in doubt
+
+1. Check the domain \`AGENT.md\` for the collection you're touching (if one exists).
+2. Query this plugin's MCP for graph context.
+3. Query the public \`spandrel-docs\` MCP for framework reference: \`claude mcp add --transport http spandrel-docs https://mcp.spandrel.org/mcp\`.
+4. Run \`spandrel compile ./knowledge\` to see what the parser sees.
+5. Ask the user.
+
+## Forward-looking
+
+Per-collection \`AGENT.md\` files can extend this repo-wide \`AGENTS.md\` as craft layers mature (e.g. \`/positioning/AGENT\`, \`/marketing/AGENT\`).
+`;
+}
+
+export function buildPluginReadme(input: { name: string; description: string }): string {
+  return `# ${input.name}
+
+${input.description}
+
+> Repo access is by invitation. Contents may be confidential — do not redistribute outside the engagement.
+
+## Install (Claude Code)
+
+\`\`\`
+/plugin marketplace add <owner>/${input.name}
+/plugin install ${input.name}@${input.name}
+\`\`\`
+
+After install, this plugin's MCP server (\`${input.name}\`) attaches automatically and exposes the graph at \`\${CLAUDE_PLUGIN_ROOT}/knowledge\`.
+
+## Local development
+
+\`\`\`bash
+spandrel dev ./knowledge       # local viewer at http://localhost:4000
+spandrel compile ./knowledge   # one-shot compile, prints warnings
+\`\`\`
+
+## Layout
+
+- \`.claude-plugin/\` — plugin and marketplace manifests
+- \`.mcp.json\` — wires this plugin's MCP server
+- \`skills/\` — Claude Code skills (procedural)
+- \`hooks/\` — (optional) per-skill bootstrap on SessionStart
+- \`knowledge/\` — the Spandrel graph (the body of work)
+- \`AGENTS.md\` — operational guide for agents working in this repo
+
+## Update discipline
+
+Recipients only see new skills, hooks, or graph content when \`.claude-plugin/plugin.json\`'s \`version\` field bumps. Suggested semver:
+
+- \`0.1.0 → 0.1.1\` — content additions
+- \`0.2.0\` — new skill, hook, or breaking content rename
+- \`1.0.0\` — first stable release
+
+Third-party marketplaces have auto-update **off by default**, so recipients may need to run \`/plugin marketplace update ${input.name}\` to pull a bumped version.
+`;
+}
+
+export function buildSkillsReadme(): string {
+  return `# Skills
+
+This directory holds Claude Code skills that ship with this plugin.
+
+## Layout
+
+Each skill is a directory at \`skills/<name>/\`:
+
+- \`SKILL.md\` — the manifest the Claude Code plugin loader reads (required)
+- \`assets/\` — (optional) code-bearing dependencies for the skill
+- \`prompts/\`, \`_data/\`, ... — content directories at the skill root
+
+The bootstrap hook (if enabled, at \`hooks/bootstrap-skills.sh\`) only scans \`assets/\`. Skill content (prompts, fixtures, etc.) stays at the skill root.
+
+## SKILL.md frontmatter
+
+Use a lowercase name (letters, digits, hyphens; ≤64 chars). Description framed around *when* to invoke. Optional \`when_to_use\` for trigger phrases. Optional \`allowed-tools\` to pre-approve tools.
+
+\`\`\`yaml
+---
+name: lowercase-name
+description: "..."
+when_to_use: "..."
+allowed-tools: [Bash, Read]
+---
+\`\`\`
+
+## Invocation
+
+Plugin-loaded skills are invoked as \`/<plugin-name>:<skill-name>\`. With this plugin named \`my-plugin\` and a skill named \`generate-report\`, the invocation is \`/my-plugin:generate-report\`.
+
+## MCP tool namespacing
+
+When this plugin attaches its MCP server, tools are namespaced \`mcp__plugin_<plugin>_<server>__<tool>\`. With matching plugin and server names that becomes e.g. \`mcp__plugin_my-plugin_my-plugin__context\`.
+
+If the same MCP is attached at the project level via a top-level \`.mcp.json\` (not as a plugin), tools are namespaced \`mcp__<server>__<tool>\` — different namespace, same server.
+
+**Refer to the attached MCP semantically in skill prose** (e.g. "the attached Spandrel MCP") rather than naming exact tools. Skill authors who *do* need exact tool names (e.g. in \`allowed-tools\` frontmatter) should account for the namespace difference between install modes.
+
+## What belongs in this plugin vs. a separate toolkit
+
+This plugin is a **client/knowledge plugin**: it ships knowledge + the MCP + knowledge-only skills (authoring helpers, smoke tests).
+
+**Asset-production skills** — LinkedIn carousels, blog writers, slide decks, etc. — typically belong in a **separate content-toolkit plugin** (e.g. \`ea-content\`) rather than being bundled here. Reasons: the client doesn't need the agency's content-production IP, and the toolkit shouldn't be duplicated per-client.
+`;
+}
+
 export function buildGraphReadme(name: string, description: string): string {
   return `# ${name}
 

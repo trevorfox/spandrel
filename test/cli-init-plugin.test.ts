@@ -97,3 +97,80 @@ describe("buildMcpJson", () => {
     ]);
   });
 });
+
+describe("buildPluginAgentsMd", () => {
+  const md = buildPluginAgentsMd({ name: "my-plugin", description: "x" });
+
+  it("names the dual-nature guarantee", () => {
+    expect(md).toMatch(/dual nature|Spandrel.*Claude Code plugin/i);
+  });
+
+  it("explains the procedural/knowledge split", () => {
+    expect(md).toMatch(/procedural\/knowledge split/i);
+    expect(md).toContain("knowledge/");
+    expect(md).toContain("graph-root-relative");
+  });
+
+  it("names the skill layout convention", () => {
+    expect(md).toContain("skills/<name>/SKILL.md");
+  });
+
+  it("explains MCP tool naming", () => {
+    expect(md).toContain("mcp__plugin_");
+  });
+
+  it("names the validation command", () => {
+    expect(md).toContain("spandrel compile ./knowledge");
+  });
+
+  it("calls out Claude Code-only plugin format", () => {
+    expect(md).toMatch(/claude code-only/i);
+  });
+
+  it("warns about structural-change propagation", () => {
+    expect(md).toMatch(/structural change|renaming/i);
+    expect(md).toContain(".mcp.json");
+    expect(md).toContain("plugin.json");
+    expect(md).toContain("marketplace.json");
+  });
+});
+
+describe("buildPluginReadme", () => {
+  const md = buildPluginReadme({ name: "my-plugin", description: "x" });
+
+  it("includes marketplace install recipe", () => {
+    expect(md).toContain("/plugin marketplace add");
+    expect(md).toContain("/plugin install");
+  });
+
+  it("explains the version-bump update discipline", () => {
+    expect(md).toMatch(/version.*bump|update discipline/i);
+  });
+
+  it("uses privacy-aware framing (private/confidential)", () => {
+    expect(md).toMatch(/private|confidential|invitation/i);
+  });
+});
+
+describe("buildSkillsReadme", () => {
+  const md = buildSkillsReadme();
+
+  it("documents the SKILL.md + assets/ layout", () => {
+    expect(md).toContain("SKILL.md");
+    expect(md).toContain("assets/");
+  });
+
+  it("documents the frontmatter spec", () => {
+    expect(md).toMatch(/lowercase name/i);
+    expect(md).toMatch(/when_to_use/);
+    expect(md).toMatch(/allowed-tools/);
+  });
+
+  it("documents MCP tool namespacing", () => {
+    expect(md).toContain("mcp__plugin_");
+  });
+
+  it("documents the client-vs-toolkit architectural split", () => {
+    expect(md).toMatch(/content-toolkit|asset-production/i);
+  });
+});
