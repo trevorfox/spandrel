@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { compile } from "./compiler/compiler.js";
 
 export type InitMode = "graph" | "plugin";
 
@@ -29,6 +30,24 @@ export interface InitOptions {
 export interface InitResult {
   filesWritten: string[];
   alreadyInitialized: boolean;
+}
+
+/**
+ * Run a compile pass against a scaffolded graph root and throw a friendly
+ * error if it fails. The CLI handler picks the right root by mode
+ * (`./knowledge` in plugin mode, `./` in graph mode).
+ */
+export async function compileCheck(graphRoot: string): Promise<void> {
+  try {
+    await compile(graphRoot);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Scaffolded graph at ${graphRoot} failed to compile:\n  ${msg}\n` +
+        `This is a scaffolder bug — please file an issue with the output of:\n` +
+        `  spandrel compile ${graphRoot}`,
+    );
+  }
 }
 
 export interface PluginScaffoldOptions extends InitOptions {
