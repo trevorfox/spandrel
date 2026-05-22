@@ -151,7 +151,7 @@ describe("spandrel init — compilability", () => {
     rmrf(root);
   });
 
-  it("produces a graph that compiles cleanly: 1 node, no warnings, 10 linkTypes", async () => {
+  it("produces a graph that compiles cleanly: root + README companion, no warnings, 10 linkTypes", async () => {
     scaffoldInit(root, {
       name: "Test Graph",
       description: "A graph for verifying init output",
@@ -163,8 +163,11 @@ describe("spandrel init — compilability", () => {
     const linkTypes = await store.getLinkTypes();
 
     expect(warnings).toHaveLength(0);
-    // After init, only the root index node exists (linkTypes/ was removed)
-    expect(nodes).toHaveLength(1);
+    // Root index + README companion node
+    expect(nodes).toHaveLength(2);
+    const paths = new Set(nodes.map((n) => n.path));
+    expect(paths.has("/")).toBe(true);
+    expect(paths.has("/README")).toBe(true);
     // Registry has 10 baseline types
     expect(linkTypes.size).toBe(10);
   });
@@ -198,6 +201,15 @@ describe("spandrel init — compilability", () => {
       seedCollections: ["reference"],
     });
     expect(fs.existsSync(path.join(root, "reference/index.md"))).toBe(true);
+  });
+
+  it("writes README.md with the three-command quickstart", () => {
+    scaffoldInit(root, { name: "Acme KG", description: "Acme knowledge" });
+    const readme = fs.readFileSync(path.join(root, "README.md"), "utf-8");
+    expect(readme).toContain("Acme KG");
+    expect(readme).toContain("spandrel dev");
+    expect(readme).toContain("spandrel compile");
+    expect(readme).toContain("spandrel mcp");
   });
 
   it("scaffold + reference seed compiles with no warnings", async () => {

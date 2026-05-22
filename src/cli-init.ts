@@ -156,6 +156,35 @@ function frontmatter(name: string, description: string): string {
 const needsQuote = (s: string) => /[:#\-\[\]{}&*!|>'"%@`]/.test(s) || s.startsWith(" ") || s.endsWith(" ");
 const q = (s: string) => (needsQuote(s) ? JSON.stringify(s) : s);
 
+export function buildGraphReadme(name: string, description: string): string {
+  return `# ${name}
+
+${description}
+
+## Quickstart
+
+\`\`\`bash
+spandrel dev .          # local viewer at http://localhost:4000
+spandrel compile .      # one-shot compile, prints warnings
+spandrel mcp .          # MCP server for agent clients (stdio)
+\`\`\`
+
+## What this is
+
+A Spandrel knowledge graph. Markdown files are nodes; frontmatter \`links\` define typed edges. See https://spandrel.org for the framework reference.
+
+## Authoring
+
+- Every file has \`name\` and \`description\` in frontmatter.
+- Directories with \`index.md\` are composite nodes (containers).
+- Standalone \`.md\` files are leaf nodes.
+
+## Publishing
+
+Push to a GitHub repo. The included \`.github/workflows/publish.yml\` deploys the graph as a static site on GitHub Pages.
+`;
+}
+
 export function buildLinksConfig(): string {
   return (
     `# Link-type registry. The YAML key is the canonical type name (the\n` +
@@ -203,6 +232,7 @@ export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
           .join("\n")}\n`
       : "\n";
   write("index.md", frontmatter(opts.name, opts.description) + indexBody);
+  write("README.md", buildGraphReadme(opts.name, opts.description));
 
   write(".gitignore", "node_modules/\ndist/\n.env*\n.DS_Store\n_audit/\n_notes/\n");
   write("_links/config.yaml", buildLinksConfig());
