@@ -20,6 +20,10 @@ export interface InitOptions {
   author?: string;
   /** Plugin manifest repository URL. */
   repo?: string;
+  /** Skip publish workflow + CNAME. Plugin mode uses this for the nested knowledge/ subtree. */
+  publishWorkflow?: boolean;
+  /** Optional seed collection stems. Enumerated in index.md body to avoid `unlisted_child` warnings. */
+  seedCollections?: string[];
 }
 
 export interface InitResult {
@@ -152,29 +156,8 @@ function frontmatter(name: string, description: string): string {
 const needsQuote = (s: string) => /[:#\-\[\]{}&*!|>'"%@`]/.test(s) || s.startsWith(" ") || s.endsWith(" ");
 const q = (s: string) => (needsQuote(s) ? JSON.stringify(s) : s);
 
-export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
-  const rootIndex = path.join(absDir, "index.md");
-  if (fs.existsSync(rootIndex)) {
-    return { filesWritten: [], alreadyInitialized: true };
-  }
-
-  fs.mkdirSync(absDir, { recursive: true });
-
-  const filesWritten: string[] = [];
-  const write = (rel: string, contents: string) => {
-    const full = path.join(absDir, rel);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, contents);
-    filesWritten.push(rel);
-  };
-
-  write("index.md", frontmatter(opts.name, opts.description) + "\n");
-
-  write(".gitignore", "node_modules/\ndist/\n.env*\n.DS_Store\n");
-
-  // Scaffold _links/config.yaml — the link-type registry.
-  // Type names are self-explanatory; descriptions are offered for authors.
-  const linksConfigBody =
+export function buildLinksConfig(): string {
+  return (
     `# Link-type registry. The YAML key is the canonical type name (the\n` +
     `# stem that frontmatter \`links[].type:\` values reference). Descriptions\n` +
     `# are optional — type names should be self-explanatory.\n` +
@@ -189,17 +172,56 @@ export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
     `types:\n` +
     BASELINE_LINK_TYPES.map(
       (lt) => `  ${lt.stem}:\n    description: ${q(lt.description)}\n`
-    ).join("");
+    ).join("")
+  );
+}
 
-  write("_links/config.yaml", linksConfigBody);
+export function scaffoldInit(absDir: string, opts: InitOptions): InitResult {
+  const rootIndex = path.join(absDir, "index.md");
+  if (fs.existsSync(rootIndex) && !opts.force) {
+    return { filesWritten: [], alreadyInitialized: true };
+  }
 
-  write(".github/workflows/publish.yml", PUBLISH_WORKFLOW);
+  fs.mkdirSync(absDir, { recursive: true });
 
-  // Empty CNAME placeholder — users replace the contents with their apex or
-  // subdomain when they wire up a custom domain. An unwritten file would be
-  // less discoverable; a zero-byte one shows up in `ls` and the publish
-  // pipeline safely no-ops when it's empty.
-  write("CNAME", "");
+  const filesWritten: string[] = [];
+  const write = (rel: string, contents: string) => {
+    const full = path.join(absDir, rel);
+    if (fs.existsSync(full)) return; // never overwrite
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, contents);
+    filesWritten.push(rel);
+  };
+
+  // index.md — optionally enumerate seed collections in body to avoid
+  // `unlisted_child` warnings on first compile.
+  const seeds = opts.seedCollections ?? [];
+  const indexBody =
+    seeds.length > 0
+      ? `\n## Collections\n\n${seeds
+          .map((s) => `- [\`${s}/\`](./${s}) — *placeholder, delete if not needed*`)
+          .join("\n")}\n`
+      : "\n";
+  write("index.md", frontmatter(opts.name, opts.description) + indexBody);
+
+  write(".gitignore", "node_modules/\ndist/\n.env*\n.DS_Store\n_audit/\n_notes/\n");
+  write("_links/config.yaml", buildLinksConfig());
+
+  // Optional seed collections — empty index.md placeholders.
+  for (const stem of seeds) {
+    write(
+      `${stem}/index.md`,
+      frontmatter(stem, `${stem} collection — placeholder, delete if not needed.`) +
+        "\n"
+    );
+  }
+
+  // Publish workflow + CNAME default ON, suppressed by publishWorkflow: false
+  // (plugin mode uses this for the nested knowledge/ subtree).
+  if (opts.publishWorkflow !== false) {
+    write(".github/workflows/publish.yml", PUBLISH_WORKFLOW);
+    write("CNAME", "");
+  }
 
   return { filesWritten, alreadyInitialized: false };
 }
