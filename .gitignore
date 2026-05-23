@@ -8,6 +8,7 @@ _notes/
 _planning/
 ROADMAP.md
 CLAUDE.local.md
+SPANDREL-FEEDBACK.md
 test/fidelity/cache/
 test/fidelity-report.json
 _audit/embeddings.db
