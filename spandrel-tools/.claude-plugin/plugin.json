@@ -1,0 +1,13 @@
+{
+  "name": "spandrel-tools",
+  "version": "0.0.1",
+  "description": "Spandrel's framework plugin — graph-agnostic audit, health, traversal, and triage skills usable by any Spandrel knowledge graph. Sibling to content/client plugins (definite-os, ea-os, etc.) which can declare spandrel-tools as a dependency to compose framework tools + client content into one install.",
+  "author": {
+    "name": "Trevor Fox",
+    "email": "trevor@elegantatomics.com"
+  },
+  "repository": "https://github.com/trevorfox/spandrel",
+  "homepage": "https://github.com/trevorfox/spandrel/tree/main/spandrel-tools",
+  "keywords": ["spandrel", "knowledge-graph", "audit", "framework", "plugin"],
+  "license": "MIT"
+}
