@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" aria-label="Spandrel mark: pier, lintel, and concave arch">
+  <defs>
+    <!-- Soft paper grain: low-contrast noise multiplied over fill -->
+    <filter id="paper-grain" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="4" seed="2" result="n" />
+      <feColorMatrix
+        in="n"
+        type="matrix"
+        values="0 0 0 0 0.96 0 0 0 0 0.93 0 0 0 0 0.88 0 0 0 0.035 0"
+        result="g"
+      />
+      <feBlend in="SourceGraphic" in2="g" mode="multiply" />
+    </filter>
+    <!-- Subtle edge displacement for a hand-drawn line feel -->
+    <filter id="pencil-edge" x="-8%" y="-8%" width="116%" height="116%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="7" result="noise" />
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.28" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+  </defs>
+  <rect width="100%" height="100%" fill="#f2ede3" filter="url(#paper-grain)" />
+  <!--
+    Arc radius +10% (same center, same 80deg span). Crosshair arms 24. Straights end ~12px past outer
+    circle/axis crossings; equal pier/lintel length. Arc on top.
+  -->
+  <g
+    fill="none"
+    stroke="#1a1a1a"
+    stroke-width="1.85"
+    stroke-linecap="square"
+    stroke-linejoin="miter"
+    filter="url(#pencil-edge)"
+  >
+    <line x1="112" y1="144" x2="112" y2="432" />
+    <line x1="88" y1="168" x2="376" y2="168" />
+    <path d="M 258.335 145.728 A 185.478 185.478 0 0 0 89.728 314.335" />
+  </g>
+</svg>
