@@ -4,10 +4,10 @@ description: A framework that turns markdown file trees into governed knowledge 
 links:
   - to: /philosophy
     type: relates-to
-    description: The principles that have stabilized — emergent structure, conversational coherence, instruction/knowledge separation, paths-as-addresses, markdown-as-interface, intent over configuration
+    description: The principles that have stabilized — emergent structure, grounded artifacts and actions composed by walking, instruction/knowledge separation, paths-as-addresses, markdown-as-interface, intent over configuration
   - to: /hypothesis
     type: relates-to
-    description: The live working theory of how agents traverse graphs — what to design for (minimal-and-complete, self-locating, edge-revealing) and against (redundancy, dilution, contradiction)
+    description: The live working theory of how agents walk and compose from graphs — what to design for (minimal-and-complete, self-locating, edge-revealing) and against (redundancy, dilution, contradiction)
   - to: /content-model
     type: relates-to
     description: What a Spandrel graph is made of — nodes (leaf vs composite), links (frontmatter + inline mentions), paths, companion files, reserved prefixes
@@ -19,7 +19,7 @@ links:
     description: Author-time conventions — collection vocabulary, linking discipline, placement by importance, progressive disclosure, authorship of high-signal labels, decomposition frameworks, vibe-checking
   - to: /deployment
     type: relates-to
-    description: Three deployment modes — local in-memory dev, static + flat-file MCP for read-only publishing, hosted live backend when writes or identity-aware reads are needed
+    description: Four deployment modes — local in-memory dev, static + flat-file MCP for read-only publishing, hosted live backend for writes and identity-aware reads, and Claude Code plugin packaging for delivering a graph + skills + MCP as one installable unit
 ---
 
 # Spandrel

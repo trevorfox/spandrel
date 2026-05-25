@@ -9,7 +9,7 @@ links:
 
 # Linking Pattern
 
-Links are how the graph becomes more than a file tree. They connect Things across the hierarchy.
+Links are how the graph becomes more than a file tree. They connect Things across the hierarchy. When an agent walks the graph to [compose](/philosophy) context, each edge's `description` is a **navigation prompt** — it tells the agent whether to follow the edge and what the connection means. The agent's path depends on what each edge says, so edge quality is largely graph quality.
 
 ## When to link
 
