@@ -1,0 +1,17 @@
+# Skills directory — empty in v0.0.1.
+#
+# Skills get authored here once at least one content/client plugin
+# (definite-os is the first) has surfaced concrete audit needs
+# against a real graph.
+#
+# Initial scope (per README.md):
+# - audit-health
+# - triage-warnings
+# - find-missing-links
+# - check-link-integrity
+# - detect-stale
+# - graph-stats
+# - trace-references
+# - pre-commit-check
+#
+# Start with audit-health + triage-warnings as the smallest useful set.
