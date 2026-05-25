@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spandrel logo</title>
+    <style>
+      :root {
+        --paper: #f2ede3;
+        --ink: #383838;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--paper);
+        background-image:
+          radial-gradient(ellipse 120% 80% at 50% 20%, rgba(255, 255, 255, 0.35), transparent 55%),
+          linear-gradient(180deg, rgba(0, 0, 0, 0.02), transparent 40%);
+      }
+      body {
+        display: grid;
+        place-items: center;
+        padding: 2rem;
+        font-family: system-ui, sans-serif;
+        color: var(--ink);
+      }
+      figure {
+        margin: 0;
+        text-align: center;
+      }
+      .frame {
+        display: inline-block;
+        padding: clamp(2rem, 8vw, 4rem);
+        background: var(--paper);
+        border-radius: 2px;
+        box-shadow:
+          0 1px 2px rgba(0, 0, 0, 0.04),
+          0 12px 40px rgba(0, 0, 0, 0.06);
+      }
+      .mark {
+        width: min(72vmin, 420px);
+        height: auto;
+        display: block;
+      }
+      figcaption {
+        margin-top: 1.25rem;
+        font-size: 0.75rem;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        opacity: 0.45;
+      }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <div class="frame">
+        <img class="mark" src="./spandrel-logo.svg" width="512" height="512" alt="Spandrel mark: pier, lintel, and quarter-arch" />
+      </div>
+      <figcaption>Spandrel</figcaption>
+    </figure>
+  </body>
+</html>

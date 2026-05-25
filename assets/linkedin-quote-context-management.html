@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quote card — marketing surface</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;1,8..60,400&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Square 1200×1200. Open in browser, zoom to 100%, screenshot. DESIGN.md → colors.marketing -->
+    <style>
+      :root {
+        --paper: #faf7f1;
+        --fg: #2a2825;
+        --fg-muted: #6a6559;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #e0dcd4;
+        font-family: "Source Serif 4", Georgia, serif;
+      }
+
+      .canvas {
+        width: 1200px;
+        height: 1200px;
+        background: var(--paper);
+        color: var(--fg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4rem;
+      }
+
+      .stack {
+        text-align: center;
+        max-width: 22ch;
+      }
+
+      .quote {
+        font-size: 3.25rem;
+        line-height: 1.2;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+      }
+
+      .byline {
+        margin-top: 2.5rem;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 0.8125rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--fg-muted);
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <article class="canvas" aria-label="Quote card">
+      <div class="stack">
+        <p class="quote">Way better context management</p>
+        <p class="byline">— Claude Code GTM Power User</p>
+      </div>
+    </article>
+  </body>
+</html>
