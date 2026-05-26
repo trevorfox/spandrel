@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { extensionToNodePath } from "../src/cli-routing.js";
+import {
+  extensionToNodePath,
+  isSpaFallbackPath,
+  nodeNotFoundResponse,
+} from "../src/cli-routing.js";
 
 describe("extensionToNodePath", () => {
   describe("root node", () => {
@@ -61,5 +65,40 @@ describe("extensionToNodePath", () => {
     it("returns null for paths not starting with /", () => {
       expect(extensionToNodePath("foo.md", ".md")).toBeNull();
     });
+  });
+});
+
+describe("isSpaFallbackPath", () => {
+  // Regression #54: only extensionless deep-link refreshes should serve the
+  // SPA shell. Missing extensioned paths (assets, unresolved .md/.json node
+  // routes) must 404 instead of silently serving index.html/200, which
+  // masked broken links during browsing.
+  it("treats extensionless deep-links as SPA fallbacks", () => {
+    expect(isSpaFallbackPath("/")).toBe(true);
+    expect(isSpaFallbackPath("/does-not-exist")).toBe(true);
+    expect(isSpaFallbackPath("/clients/acme")).toBe(true);
+    expect(isSpaFallbackPath("/clients/acme/")).toBe(true);
+  });
+
+  it("does not fall back for missing extensioned paths", () => {
+    expect(isSpaFallbackPath("/nope.md")).toBe(false);
+    expect(isSpaFallbackPath("/nope.json")).toBe(false);
+    expect(isSpaFallbackPath("/assets/missing.js")).toBe(false);
+    expect(isSpaFallbackPath("/style.css")).toBe(false);
+  });
+});
+
+describe("nodeNotFoundResponse", () => {
+  it("returns a markdown 404 body for .md routes", () => {
+    const r = nodeNotFoundResponse(".md", "/clients/ghost");
+    expect(r.contentType).toBe("text/markdown; charset=utf-8");
+    expect(r.body).toContain("/clients/ghost");
+    expect(r.body.toLowerCase()).toContain("not found");
+  });
+
+  it("returns a JSON 404 body for .json routes", () => {
+    const r = nodeNotFoundResponse(".json", "/clients/ghost");
+    expect(r.contentType).toBe("application/json; charset=utf-8");
+    expect(JSON.parse(r.body)).toEqual({ error: "not_found", path: "/clients/ghost" });
   });
 });
