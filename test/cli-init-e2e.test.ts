@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { scaffoldPlugin, compileCheck } from "../src/cli-init.js";
+import { validatePlugin } from "../src/cli-validate-plugin.js";
 
 function createTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "spandrel-e2e-"));
@@ -54,6 +55,20 @@ describe("init e2e — plugin mode", () => {
     scaffoldPlugin(proj, { name: "p4", description: "x" });
     const mcp = JSON.parse(fs.readFileSync(path.join(proj, ".mcp.json"), "utf-8"));
     expect(mcp.mcpServers.p4.args).toContain("${CLAUDE_PLUGIN_ROOT}/knowledge");
+  });
+
+  it("scaffolded plugin (including deployment skills) passes validate-plugin with no errors", async () => {
+    const proj = path.join(root, "p6");
+    scaffoldPlugin(proj, {
+      name: "p6",
+      description: "Test plugin",
+      author: "Trevor <t@x.com>",
+      repo: "https://github.com/x/y",
+    });
+
+    const issues = await validatePlugin(proj);
+    const errors = issues.filter((i) => i.severity === "error");
+    expect(errors).toEqual([]);
   });
 
   it("hooks scaffold is executable", () => {

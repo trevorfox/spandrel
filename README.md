@@ -1,6 +1,10 @@
 # Spandrel
 
-Spandrel compiles your markdown knowledge repo into a governed knowledge graph, served over MCP. Your agents compose from it — so the artifacts and actions they produce stay faithful to your structure, not generated from scratch.
+Spandrel ships your team's internal knowledge as a Claude Code plugin — a shared brain all your agents can use.
+
+How? It compiles your markdown knowledge repo into a knowledge graph, served over MCP. Your agents compose from it, so the artifacts and actions they produce stay faithful to what your team actually knows.
+
+Plug it in and your team's brain becomes part of the agent's working environment. Everyone composes from the same canonical source, updates compound across every artifact and action, and new hires inherit your institutional knowledge on install. The agent orients to what you actually know, produces work that reflects your decisions and conventions, and writes back when asked. No per-user configuration.
 
 ## Built for knowledge
 
@@ -132,6 +136,27 @@ my-knowledge/
 ```
 
 Two ways to create a Thing: **`foo.md`** (leaf at `/parent/foo`) or **`foo/index.md`** (composite at `/parent/foo`, can have children). If both exist, the directory wins. `DESIGN.md`, `SKILL.md`, `AGENT.md`, and `README.md` are companion files — never compiled as nodes.
+
+When you package that graph as a Claude Code plugin, the knowledge moves under `knowledge/` and a thin procedural shell wraps it — manifests, MCP wiring, and the deployment skills. `spandrel init` (plugin mode is the default) scaffolds exactly this:
+
+```
+my-plugin/
+├── .claude-plugin/
+│   ├── plugin.json                  Plugin manifest (name, version, description)
+│   └── marketplace.json             One-plugin marketplace, so `/plugin install` works
+├── .mcp.json                        Wires `spandrel mcp` at ${CLAUDE_PLUGIN_ROOT}/knowledge
+├── skills/                          Claude Code skills — procedural, outside the graph
+│   ├── using-knowledge/SKILL.md     Orient to the attached graph on session start
+│   └── authoring/SKILL.md           Handle explicit "add/edit a node" requests
+├── README.md                        Install + usage
+├── AGENTS.md                        Operational guide for agents in this repo
+└── knowledge/                       ← the Spandrel graph (the pure-content tree above)
+    ├── index.md
+    ├── _links/config.yaml
+    └── ...
+```
+
+The split is physical and load-bearing: Spandrel only crawls `knowledge/`, while Claude Code's plugin loader reads everything else. Knowledge and procedure stay legible separately. Full walkthrough: [docs/deployment/claude-plugin.md](docs/deployment/claude-plugin.md).
 
 ## Deployment modes
 

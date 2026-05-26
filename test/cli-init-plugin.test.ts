@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import matter from "gray-matter";
 import {
   buildPluginJson,
   buildMarketplaceJson,
@@ -9,6 +10,8 @@ import {
   buildPluginAgentsMd,
   buildPluginReadme,
   buildSkillsReadme,
+  buildUsingKnowledgeSkill,
+  buildAuthoringSkill,
   HOOKS_JSON,
   BOOTSTRAP_SCRIPT,
   scaffoldPlugin,
@@ -180,6 +183,38 @@ describe("scaffoldPlugin", () => {
     expect(fs.existsSync(path.join(root, "skills/README.md"))).toBe(true);
   });
 
+  it("scaffolds the using-knowledge and authoring deployment skills", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    expect(fs.existsSync(path.join(root, "skills/using-knowledge/SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "skills/authoring/SKILL.md"))).toBe(true);
+  });
+
+  it("deployment skills carry valid kebab-case name + description frontmatter", () => {
+    scaffoldPlugin(root, { name: "x", description: "y" });
+    for (const skill of ["using-knowledge", "authoring"]) {
+      const raw = fs.readFileSync(path.join(root, `skills/${skill}/SKILL.md`), "utf-8");
+      const fm = matter(raw).data as Record<string, unknown>;
+      expect(fm.name).toBe(skill);
+      expect(typeof fm.description).toBe("string");
+      expect((fm.description as string).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("deployment skills are static — identical content regardless of plugin name", () => {
+    scaffoldPlugin(root, { name: "alpha-plugin", description: "First" });
+    const root2 = createTempDir();
+    try {
+      scaffoldPlugin(root2, { name: "beta-plugin", description: "Second" });
+      for (const skill of ["using-knowledge", "authoring"]) {
+        const a = fs.readFileSync(path.join(root, `skills/${skill}/SKILL.md`), "utf-8");
+        const b = fs.readFileSync(path.join(root2, `skills/${skill}/SKILL.md`), "utf-8");
+        expect(a).toBe(b);
+      }
+    } finally {
+      fs.rmSync(root2, { recursive: true, force: true });
+    }
+  });
+
   it("scaffolds knowledge/ as a graph (index.md + _links + reference/)", () => {
     scaffoldPlugin(root, { name: "x", description: "y" });
     expect(fs.existsSync(path.join(root, "knowledge/index.md"))).toBe(true);
@@ -300,5 +335,88 @@ describe("buildSkillsReadme", () => {
 
   it("documents the client-vs-toolkit architectural split", () => {
     expect(md).toMatch(/content-toolkit|asset-production/i);
+  });
+});
+
+describe("buildUsingKnowledgeSkill", () => {
+  const md = buildUsingKnowledgeSkill();
+  const { data: fm, content } = matter(md);
+
+  it("has kebab-case name `using-knowledge` and a 'Use when' description", () => {
+    expect(fm.name).toBe("using-knowledge");
+    expect(typeof fm.description).toBe("string");
+    expect(fm.description as string).toMatch(/^Use when/);
+  });
+
+  it("instructs the agent to orient via context('/') on the attached MCP", () => {
+    expect(md).toMatch(/context\(["']\/["']\)/);
+    expect(md).toMatch(/attached.*MCP|MCP.*attached/i);
+  });
+
+  it("frames the graph as something to compose grounded artifacts/actions from", () => {
+    expect(md).toMatch(/compose/i);
+    expect(md).toMatch(/grounded|artifact|action/i);
+  });
+
+  it("notes the graph is writable when explicitly asked, pointing at authoring", () => {
+    expect(md).toMatch(/write/i);
+    expect(md).toContain("authoring");
+  });
+
+  it("stays short — an orientation pointer, not a procedure", () => {
+    // 3-4 sentences of body content per spec; keep it tight.
+    const words = content.trim().split(/\s+/).length;
+    expect(words).toBeLessThan(200);
+  });
+
+  it("does not bake a specific graph name into the text (runtime discovery)", () => {
+    // Static across plugins: no plugin-name placeholder leakage.
+    expect(md).not.toContain("${");
+    expect(md).not.toContain("{{");
+  });
+});
+
+describe("buildAuthoringSkill", () => {
+  const md = buildAuthoringSkill();
+  const { data: fm } = matter(md);
+
+  it("has kebab-case name `authoring` and a 'Use when' description with edit triggers", () => {
+    expect(fm.name).toBe("authoring");
+    expect(fm.description as string).toMatch(/^Use when/);
+    expect(fm.description as string).toMatch(/add|edit|create|update/i);
+  });
+
+  it("pre-flight: inspects git working tree state and warns (does not block) when dirty", () => {
+    expect(md).toMatch(/git status|working tree/i);
+    expect(md).toMatch(/dirty|uncommitted/i);
+  });
+
+  it("pre-flight: discovers link vocabulary, structure, and conventions at runtime", () => {
+    expect(md).toContain("_links/config.yaml");
+    expect(md).toMatch(/context\(["']\/["']\)/);
+    expect(md).toContain("DESIGN.md");
+  });
+
+  it("editing: writes directly to the working tree — no branches, worktrees, or commits", () => {
+    expect(md).toMatch(/working tree/i);
+    expect(md).toMatch(/no branch|does not (commit|create)|never commit/i);
+  });
+
+  it("editing: reuses the existing link vocabulary rather than inventing types", () => {
+    expect(md).toMatch(/existing link|do not invent|don't invent/i);
+  });
+
+  it("verification: runs `npx -y spandrel compile` to confirm the graph still compiles", () => {
+    expect(md).toContain("npx -y spandrel compile");
+  });
+
+  it("reporting: tells the user how to review and discard via git", () => {
+    expect(md).toContain("git diff");
+    expect(md).toMatch(/git checkout|git restore/);
+  });
+
+  it("is static — no plugin-name substitution", () => {
+    expect(md).not.toContain("${");
+    expect(md).not.toContain("{{");
   });
 });
