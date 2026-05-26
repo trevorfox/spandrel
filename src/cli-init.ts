@@ -102,6 +102,12 @@ export function scaffoldPlugin(absDir: string, opts: PluginScaffoldOptions): Ini
   write(".gitignore", PLUGIN_GITIGNORE);
   write("skills/README.md", buildSkillsReadme());
 
+  // Deployment skills — shipped in every plugin so the brain is operational
+  // on install: orientation (using-knowledge) and explicit-edit handling
+  // (authoring). Static content; graph specifics are discovered at runtime.
+  write("skills/using-knowledge/SKILL.md", buildUsingKnowledgeSkill());
+  write("skills/authoring/SKILL.md", buildAuthoringSkill());
+
   if (opts.withHook) {
     write("hooks/hooks.json", HOOKS_JSON);
     write("hooks/bootstrap-skills.sh", BOOTSTRAP_SCRIPT, 0o755);
@@ -483,6 +489,74 @@ If the same MCP is attached at the project level via a top-level \`.mcp.json\` (
 This plugin is a **client/knowledge plugin**: it ships knowledge + the MCP + knowledge-only skills (authoring helpers, smoke tests).
 
 **Asset-production skills** — LinkedIn carousels, blog writers, slide decks, etc. — typically belong in a **separate content-toolkit plugin** (e.g. \`ea-content\`) rather than being bundled here. Reasons: the client doesn't need the agency's content-production IP, and the toolkit shouldn't be duplicated per-client.
+`;
+}
+
+/**
+ * The `using-knowledge` deployment skill. Static across every plugin —
+ * everything graph-specific (purpose, collections, link vocabulary) is
+ * discovered at runtime via the attached MCP, so there is nothing to
+ * substitute. An orientation pointer, not a procedure: it tells the agent the
+ * brain is attached and how to look inside, and hands off writes to
+ * `authoring`.
+ */
+export function buildUsingKnowledgeSkill(): string {
+  const description =
+    "Use when starting a task in a repo with a Spandrel knowledge graph attached over MCP — orient to what the organization knows before answering from memory or reading files.";
+  return `---
+name: using-knowledge
+description: ${q(description)}
+---
+
+# Using knowledge
+
+An organization's canonical knowledge is attached to this session as a Spandrel graph, served over the attached MCP server. Before answering from memory, orient: call \`context("/")\` on it to learn the graph's purpose, its top-level collections, and the link vocabulary, then follow edges to the atoms relevant to the task. Compose your artifacts and actions from what you find there rather than generating from scratch, so the output stays grounded in the organization's knowledge. When the user asks you to write to the graph — add or change content — use the \`authoring\` skill.
+`;
+}
+
+/**
+ * The `authoring` deployment skill. Static across every plugin — the graph's
+ * conventions are discovered at runtime, not baked in. v1 scope: handle
+ * explicit edit requests by writing directly to the working tree and leaving
+ * the commit to the user. No branches, worktrees, or commits by the agent.
+ */
+export function buildAuthoringSkill(): string {
+  const description =
+    "Use when the user explicitly asks to add, edit, create, or update content in the attached Spandrel knowledge graph (a new persona, a decision record, an updated node).";
+  return `---
+name: authoring
+description: ${q(description)}
+---
+
+# Authoring
+
+Make the graph change the user asked for, in the working tree, and leave the commit to them. For read-only orientation, use \`using-knowledge\` instead.
+
+## 1. Pre-flight
+
+- Inspect the working tree with \`git status\`. If it is dirty, warn the user that your changes will land on top of their uncommitted work — but do not block; proceed unless they stop you.
+- Discover this graph's conventions at runtime; do not assume them:
+  - \`context("/")\` on the attached MCP for the top-level structure and what the graph is about.
+  - Read \`_links/config.yaml\` for the link-type vocabulary this graph uses.
+  - Read any \`DESIGN.md\` in the collection you are touching for what a well-formed member looks like.
+
+## 2. Edit
+
+- Make one logical change per request, directly in the working tree. No branches, no worktrees, and do not commit — the user owns commits.
+- Use the graph's existing link vocabulary. Do not invent new link types on your own; if none fits, surface that to the user.
+- Follow the graph's existing conventions for naming, directory structure, and frontmatter shape. Every Thing needs a \`name\` and a \`description\`.
+
+## 3. Verify
+
+- Run \`npx -y spandrel compile <graph-root>\` (e.g. \`./knowledge\` in a plugin repo, \`.\` in a standalone graph) to confirm the graph still compiles. The first run installs spandrel via npx (10–30s); later runs are cached.
+- If compilation fails, report the error. Fix it when the cause is clear; otherwise surface it for the user to resolve. Never leave the graph in a non-compiling state silently.
+
+## 4. Report
+
+- Summarize what changed, where, and why.
+- Tell the user how to review: \`git diff\` for edits, and \`git status\` to see any new files you added.
+- Tell the user how to discard: \`git checkout .\` reverts edits to tracked files, but files you *created* are untracked and survive it — list those paths explicitly so the user can delete them.
+- Leave committing to the user.
 `;
 }
 
