@@ -32,7 +32,7 @@ import { cliEmbed } from "./cli-embed.js";
 import { validatePlugin, type Issue } from "./cli-validate-plugin.js";
 import { emitGraph } from "./compiler/emit-graph.js";
 import { renderNodeAsMarkdown } from "./web/render-node.js";
-import { extensionToNodePath } from "./cli-routing.js";
+import { extensionToNodePath, isSpaFallbackPath, nodeNotFoundResponse } from "./cli-routing.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 const args = process.argv.slice(2);
@@ -204,6 +204,13 @@ async function dev(rootDir: string) {
           res.end(renderNodeAsMarkdown(node));
           return;
         }
+        // Parsed as a node address but no such node — 404 in the requested
+        // format rather than falling through to the SPA shell, which served
+        // index.html/200 and masked broken links (#54).
+        const nf = nodeNotFoundResponse(".md", nodePath);
+        res.writeHead(404, { "Content-Type": nf.contentType, "Cache-Control": "no-store" });
+        res.end(nf.body);
+        return;
       }
     }
 
@@ -224,6 +231,11 @@ async function dev(rootDir: string) {
           res.end(JSON.stringify(wireNode, null, 2));
           return;
         }
+        // No such node — 404 in JSON form rather than the SPA shell (#54).
+        const nf = nodeNotFoundResponse(".json", nodePath);
+        res.writeHead(404, { "Content-Type": nf.contentType, "Cache-Control": "no-store" });
+        res.end(nf.body);
+        return;
       }
     }
 
@@ -364,8 +376,16 @@ async function serveStatic(urlPath: string, bundleDir: string, res: ServerRespon
 
   let filePath = resolved;
   if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    // SPA fallback — hash routing rarely hits this, but deep-link refreshes
-    // on a path-routed build would expect index.html here.
+    if (!isSpaFallbackPath(urlPath)) {
+      // Missing asset or an unresolved extensioned route — a genuine 404.
+      // Falling back to index.html here masked broken links during browsing
+      // by serving the HTML shell with a 200 (#54).
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("not found");
+      return;
+    }
+    // SPA fallback — extensionless deep-link refreshes resolve client-side in
+    // the hash-routed viewer, so serve the shell.
     filePath = bundleIndex;
   }
 
