@@ -4,6 +4,20 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-05-26
+
+Deployment-skills release. Every plugin scaffolded by `spandrel init` now ships two skills so the graph is operational on install, not just queryable — the agent knows how to orient to the attached brain and how to write back to it. Skill content is static: everything graph-specific is discovered at runtime over MCP, so no template-substitution machinery is introduced. Docs land the plug-and-play brain framing and reconcile the two-plugin distribution model. Additive — no existing surfaces changed; the new files appear in the plugin scaffold only.
+
+### Added
+
+- **`using-knowledge` skill** scaffolded into every plugin's `skills/`. An orientation pointer: call `context("/")` on the attached MCP to learn the graph's purpose, collections, and link vocabulary, then compose grounded artifacts and actions from what's there. Hands off writes to `authoring`.
+- **`authoring` skill** scaffolded into every plugin's `skills/`. Handles explicit "add/edit a node" requests: pre-flight (inspect `git status`; discover conventions at runtime via `context("/")`, `_links/config.yaml`, and `DESIGN.md`), edit directly in the working tree (no branches, worktrees, or commits — reuse the existing link vocabulary), verify via `npx -y spandrel compile`, and report how to review (`git diff`) and discard (noting that newly-created files are untracked and survive `git checkout .`).
+- **`buildUsingKnowledgeSkill()` / `buildAuthoringSkill()`** added to the scaffolder; `scaffoldPlugin` now writes `skills/using-knowledge/SKILL.md` and `skills/authoring/SKILL.md`. The scaffolded skills pass `validate-plugin` (kebab-case `name` + non-empty `description` frontmatter).
+
+### Changed
+
+- **Docs: plug-and-play brain framing.** README opens on the plugin-as-shared-brain framing and shows the plugin layout alongside the graph-only one. `docs/deployment/claude-plugin.md` gains the disk-into-drive framing in "Why this mode exists" and splits skills into three buckets — deployment skills (ship in every plugin), power-user/maintenance skills (gated behind a `spandrel-tools` dependency), and asset-production skills (separately distributed). `spandrel-tools/README.md` is reconciled to match: deployment skills are not gated behind the dependency.
+
 ## [0.11.1] — 2026-05-22
 
 Adds `spandrel validate-plugin [path]` — a structural validator for Claude Code plugin shells (the layer `spandrel compile` doesn't touch). Verifies `.claude-plugin/plugin.json`, `marketplace.json`, `.mcp.json`, hooks, and `skills/*/SKILL.md` frontmatter, then cross-checks that the manifests agree on plugin name. Exits non-zero on real errors; advisory-style warnings flag convention deviations. No existing surfaces changed.
