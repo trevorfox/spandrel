@@ -8,9 +8,11 @@
 
 ## Why this exists
 
-Spandrel's primary packaging shape is **two-plugin**:
+First, what this plugin is **not** for: the **deployment skills** (`using-knowledge`, `authoring`) ship *inside every Spandrel plugin*, scaffolded by `spandrel init`. A content plugin is operational on its own — it does not depend on `spandrel-tools` to orient an agent or handle authoring requests. This plugin is strictly for **power-user / maintenance** capabilities (audit, health, link integrity, staleness) that a graph maintainer opts into.
 
-1. **Framework plugin** (this one — `spandrel-tools`) — ships graph-agnostic capabilities. Maintained alongside the Spandrel framework. Operates on any Spandrel graph via the CLI (`spandrel compile`, `spandrel audit`, `spandrel embed`) or the MCP server attached to whatever graph is loaded.
+When a content plugin *does* want those capabilities, the packaging shape is **two-plugin**:
+
+1. **Framework plugin** (this one — `spandrel-tools`) — ships graph-agnostic maintenance capabilities. Maintained alongside the Spandrel framework. Operates on any Spandrel graph via the CLI (`spandrel compile`, `spandrel audit`, `spandrel embed`) or the MCP server attached to whatever graph is loaded.
 
 2. **Content/client plugin** (`definite-os`, future siblings) — ships graph content + client-specific skills (authoring workflows, content production). Declares `spandrel-tools` as a dependency:
 

@@ -21,7 +21,13 @@ This is the right deployment when the graph is meant to be **consumed by an agen
 
 ## Why this mode exists
 
-Three things you get from plugin packaging that the other deployment modes don't give you:
+Packaged as a plugin, a Spandrel graph stops being a data source the agent queries and becomes a **shared brain plugged into the agent's working environment** — disk into drive. Installing the plugin makes the organization's canonical knowledge, plus the skills for using it, part of how the agent thinks and acts in every session, with no per-user setup. Three consequences follow:
+
+- **The plugin is a content-distribution channel, not just a software one.** You ship the knowledge itself, not a tool that talks to knowledge hosted elsewhere.
+- **The brain's quality is the team's quality made observable.** Vague personas produce vague outputs; the state of the graph shows up directly in agent behavior, making graph quality a first-class organizational concern.
+- **The shipped skills make the plugin self-explaining.** A new teammate installs it and their agent already knows how to orient (`using-knowledge`) and how to write back when asked (`authoring`) — the two deployment skills `spandrel init` scaffolds into every plugin's `skills/` directory.
+
+Concretely, three things plugin packaging gives you that the other deployment modes don't:
 
 1. **One-shot install of graph + capabilities + wiring.** `spandrel dev` requires a clone. Static MCP gives you graph access from any client. Plugin packaging delivers the graph *plus* the skills that consume it *plus* the MCP server that serves it as a single versioned unit recipients can `/plugin install` and update.
 2. **Native fit with how Claude Code already works.** Plugin format is what the model already knows how to load. Skills appear as `/plugin-name:skill-name`. The MCP attaches automatically. Hooks fire on session lifecycle. No bespoke install path to document or maintain.
@@ -218,12 +224,25 @@ This asymmetry has architectural consequences for what you put in the plugin (se
 
 ## What to include vs not — the architectural call
 
-The temptation is to bundle every skill that touches the graph into the plugin. Resist it. The clearer division:
+The temptation is to bundle every skill that touches the graph into the plugin. Resist it. Skills fall into three buckets, distributed three different ways:
+
+- **Deployment skills** (`using-knowledge`, `authoring`) — ship *inside* every plugin, scaffolded by `spandrel init`. They are what make the brain operational on install, so they are always present and need no dependency.
+- **Power-user / maintenance skills** (audit, health, link-integrity, staleness detection) — graph-agnostic framework capabilities. They live in the **`spandrel-tools` framework plugin**, and a content plugin opts into them by declaring a dependency:
+
+  ```json
+  { "name": "your-plugin", "version": "0.1.0", "dependencies": ["spandrel-tools"] }
+  ```
+
+  Installing the content plugin then pulls in `spandrel-tools` automatically — one install delivers the framework toolkit alongside the client content. This is the recommended pattern: generic detectors ship once and every dependent plugin inherits improvements via a dependency bump, rather than being copied per plugin.
+- **Asset-production skills** (LinkedIn carousels, blog drafters, slide decks) — these work against *any* attached Spandrel MCP and are usually the agency's value-add, not the client's content. Keep them in a **separately distributed content-toolkit plugin** rather than bundling them into a client's knowledge plugin, for the business reasons below.
+
+The division for a single client/knowledge plugin:
 
 **Include in the client/knowledge plugin:**
 
 - The graph itself
 - The MCP server config (`.mcp.json`)
+- The deployment skills (`using-knowledge`, `authoring`) — scaffolded automatically by `spandrel init`
 - **Knowledge-only / procedural skills tied to this specific graph's conventions** — e.g., a `create-node` skill that knows your collection vocabulary, link types, and red lines. These are knowledge about knowledge; they belong with the graph.
 - Smoke-test skills (e.g., `hello-world`) for verifying the install path
 - A SessionStart hook if any skills need code (even if you only have one such skill today)
