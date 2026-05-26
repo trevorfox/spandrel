@@ -1,6 +1,6 @@
 ---
 name: Hypothesis
-description: Spandrel's working theory of how AI agents traverse knowledge graphs — design target (conversational coherence), what to design for and against, and how those assumptions shape the framework
+description: Spandrel's working theory of how AI agents traverse knowledge graphs — agents walk and compose context packs from atoms; the goal is grounded artifacts and actions; what to design for and against, and how those assumptions shape the framework
 ---
 
 # Hypothesis
@@ -15,9 +15,11 @@ Each MCP call is a turn in a conversation between agent and graph. The agent com
 
 Instruction *can* live in the graph too. Companion files like `SKILL.md`, `AGENT.md`, and `CLAUDE.md` explicitly carry instructional content. The principle is **separation of concerns**: instruction and knowledge compose dynamically — the same instruction often needs different knowledge depending on the task at hand, and the same knowledge serves different instructions depending on what the agent was asked to do. Conflating them in a single node hardcodes one composition and makes the node less reusable — knowledge that tries to direct behavior becomes use-case-specific; instruction that wanders into descriptive content loses its imperative force.
 
-## The design target: conversational coherence
+## The design target: grounded artifacts and actions
 
-The context pack the agent ends up with after working with the graph should be coherent — each call shapes and is shaped by the surrounding calls. Each step is informed by the prior and informs the next. The path converges on the work.
+Agents don't just read the graph — they **compose** from it. Walking from atom to atom along edges, an agent assembles a *context pack* for the work at hand, then projects an **artifact** (a document, design, ADR — something created) or takes an **action** (an email, a task, a deployment — something performed). Both inherit the grounding of the atoms they were composed from. The goal is that output: **grounded** in canonical knowledge, not generated from scratch.
+
+The context pack the agent ends up with should be coherent — each call shapes and is shaped by the surrounding calls, each step informed by the prior and informing the next, the path converging on the work. Coherence is a quality of the walk; grounding is the aim. A conversation is one kind of artifact, and conversational coherence is the special case that applies when the artifact is the dialogue itself.
 
 Just-in-time delivery is the corollary: return only what's needed for the next decision. Don't pre-load. Don't anticipate. Don't pad.
 
@@ -62,14 +64,14 @@ The existing design choices follow from the hypothesis above. Each is described 
 - **Paths as addresses** ([philosophy](/philosophy), [paths](/content-model/paths)) — file location *is* graph identity. No ID indirection. Provenance-bearing by construction; the agent always knows where it is.
 - **Markdown as the interface** ([philosophy](/philosophy)) — human-readable, agent-parseable, no schema lock-in. Carries dense signal in a format both audiences understand.
 - **File-level authorship discipline** ([progressive-disclosure](/patterns/progressive-disclosure), [linking](/patterns/linking)) — max signal per token, fidelity to the idea. Descriptions are decisional; edge descriptions are structural-not-implementational. The leverage lives at authorship.
-- **Emergent structure** ([philosophy](/philosophy)) — the graph isn't designed top-down. Hierarchy, links, backlinks, collections all emerge from the content and the design pressure for coherence.
+- **Emergent structure** ([philosophy](/philosophy)) — the graph isn't designed top-down. Hierarchy, links, backlinks, collections all emerge from the content and the design pressure for grounding.
 - **Vibe-checking as the test** ([pattern](/patterns/vibe-checking)) — task-based validation over structural metrics. The validation question is the hypothesis question: *does the graph support the work the agent is doing?*
 
 This list isn't exhaustive — it's the most load-bearing connections. Anything not named here should still be reachable from [philosophy](/philosophy), [patterns](/patterns), or [content-model](/content-model) and follow the same logic.
 
 ## The recursive Spandrel reference
 
-The graph structure — nodes, edges, hierarchy, traversal — is not the design target. It is what *falls out* when you optimize for conversational coherence with agents. Structure is the byproduct; coherence is the goal.
+The graph structure — nodes, edges, hierarchy, traversal — is not the design target. It is what *falls out* when you optimize for grounded artifacts and actions composed by walking. Structure is the byproduct; grounding is the goal.
 
 This is the framework named after its own principle, applied recursively. The graph itself is a spandrel.
 

@@ -56,8 +56,8 @@ A description **summarizes** the Thing in one line. The reader uses it to decide
 **Bad:** *Architecture reviews*
 
 **Claims beat TOC entries** (the case [philosophy](/philosophy) originally hit):
-**Good:** *What Spandrel believes about agent-friendly knowledge graphs — structure emerges from content rather than being imposed; conversational coherence with agents is the design target; instruction stays separate from knowledge; paths are addresses; markdown plus design docs replace schemas plus configs*
-**Bad:** *Core beliefs — emergent structure, conversational coherence, instruction vs. knowledge, paths as addresses, markdown as interface, intent over configuration*
+**Good:** *What Spandrel believes about agent-friendly knowledge graphs — structure emerges from content rather than being imposed; the goal is grounded artifacts and actions composed from atoms of knowledge by walking the graph; instruction stays separate from knowledge; paths are addresses; markdown plus design docs replace schemas plus configs*
+**Bad:** *Core beliefs — emergent structure, grounded artifacts and actions, instruction vs. knowledge, paths as addresses, markdown as interface, intent over configuration*
 
 The bad version enumerates section titles. The good version names the actual claims, so the reader can decide whether to read.
 

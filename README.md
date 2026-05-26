@@ -1,6 +1,6 @@
 # Spandrel
 
-Spandrel turns your markdown knowledge repo into a high-fidelity context graph served over MCP — built to keep agents faithful to your structure and effective on your work.
+Spandrel compiles your markdown knowledge repo into a governed knowledge graph, served over MCP. Your agents compose from it — so the artifacts and actions they produce stay faithful to your structure, not generated from scratch.
 
 ## Built for knowledge
 
@@ -23,7 +23,7 @@ A framework for compiling markdown into a navigable, queryable, governable knowl
 
 Plus a browser viewer at `localhost:4000` and a static-publish bundle for read-only production hosting.
 
-Common shapes that fit naturally into a Spandrel graph: user personas, product features, client and account briefs, decision logs, runbooks, playbooks, ICP definitions, skill libraries, team rosters.
+Common atoms — the canonical, reused units agents compose from: user personas, product features, client and account briefs, decision logs, runbooks, playbooks, ICP definitions, team rosters.
 
 ![Spandrel viewer rendering the content-model collection at spandrel.org/content-model/](assets/spandrel-content-model.png)
 
@@ -101,13 +101,13 @@ spandrel dev .
 
 Open `localhost:4000` to navigate the graph visually — rendered markdown, clickable d3-force graph, typed relationships, authoring warnings.
 
-**5. Connect Claude Desktop.** Get the MCP snippet:
+**5. Connect your agent.** Get the MCP snippet:
 
 ```bash
 spandrel init-mcp .
 ```
 
-Paste the output into `~/Library/Application Support/Claude/claude_desktop_config.json` and restart Claude Desktop. Ask it to start at `/` and navigate.
+The primary deployment path is a **Claude Code plugin** — `spandrel init` scaffolds the graph, MCP wiring, and skills as one installable unit (see [docs/deployment/claude-plugin.md](docs/deployment/claude-plugin.md)). To wire this snippet into Claude Code directly, drop it into `.mcp.json`; for Claude Desktop, paste it into `~/Library/Application Support/Claude/claude_desktop_config.json` and restart. Then ask the agent to start at `/` and navigate.
 
 ## Repo structure
 
@@ -118,10 +118,9 @@ my-knowledge/
 ├── index.md                  Root — what this graph is about
 ├── _access/config.yaml       Access control (optional)
 ├── _links/config.yaml        Link-type vocabulary
-├── skills/                   Agent roles (compiled into graph)
-│   └── context-engineer/
-│       ├── index.md          Discoverable node
-│       └── SKILL.md          Operational instructions
+├── personas/                 A collection — canonical Things agents compose from
+│   ├── index.md              Collection description
+│   └── enterprise-buyer.md   Leaf node — an atom other Things reference
 ├── clients/                  A collection...
 │   ├── index.md              Collection description
 │   ├── DESIGN.md             What a well-formed member looks like
@@ -136,10 +135,11 @@ Two ways to create a Thing: **`foo.md`** (leaf at `/parent/foo`) or **`foo/index
 
 ## Deployment modes
 
-Three modes, one compiled graph:
+Four modes, one compiled graph:
 
 - **Local dev** — `spandrel dev` runs REST + MCP + a visual viewer on localhost. The authoring loop.
 - **Static + MCP adapter** — `spandrel publish --static` emits a self-contained bundle; a thin serverless function adapts MCP over it. Read-only, hostable anywhere. The recommended production pattern. [mcp.spandrel.org](https://mcp.spandrel.org) is a running example; source at [trevorfox/spandrel-mcp](https://github.com/trevorfox/spandrel-mcp).
+- **Claude Code plugin** — `spandrel init` scaffolds the graph + MCP server + skills as an installable Claude Code plugin; `/plugin install` delivers all three wired together. Best for handing a specific graph to agents inside Claude Code as a sealed, versioned unit.
 - **Live backend** — a Postgres-backed `GraphStore` for graphs that need writes, identity-aware reads, or federation.
 
 Full walkthrough: [docs/deployment/](docs/deployment/).

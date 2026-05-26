@@ -14,11 +14,12 @@ links:
 
 The content model defines what a Spandrel knowledge graph is made of. Every graph is a directory tree of markdown files compiled into nodes and edges.
 
-A Thing is a [node](/content-model/nodes) in the graph. It has a name, description, content, and [links](/content-model/links) to other Things. Things are organized into a hierarchy (the directory tree) and connected across the hierarchy (via links in frontmatter).
+A Thing is a [node](/content-model/nodes) in the graph. It has a name, description, content, and [links](/content-model/links) to other Things. Things are organized into a hierarchy (the directory tree) and connected across the hierarchy (via links in frontmatter). Some Things become [atoms](/content-model/atoms) — the canonical, reused units agents compose from — a role they earn through edges and authorship, not a frontmatter field.
 
 The content model covers:
 
 - **[Nodes](/content-model/nodes)** — how Things are represented as files (`foo.md` or `foo/index.md`)
+- **[Atoms](/content-model/atoms)** — the role a Thing plays when it's canonical and reused; what agents compose from
 - **[Links](/content-model/links)** — how Things connect to each other via frontmatter declarations
 - **[Paths](/content-model/paths)** — how file paths become graph addresses
 - **[Companion files](/content-model/design-md)** — non-node files that travel with nodes (`DESIGN.md`, `SKILL.md`, `AGENT.md`, `README.md`, `CLAUDE.md`, `AGENTS.md`)
