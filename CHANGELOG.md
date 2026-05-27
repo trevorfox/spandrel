@@ -4,6 +4,15 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-05-26
+
+Orphan-detection release. `spandrel audit` now surfaces `orphan_node` findings — nodes with zero inbound typed links: Things that were authored but never wired into the graph, reachable only by walking the tree (an agent following typed edges would never arrive there). Detection reuses the in-degree map the audit pass already computes (typed `link` edges only; containment and `authored_by` are excluded). Navigation roots are exempt — the graph root and depth-1 collection-index nodes are legitimate entry points reached from root. Additive — an advisory finding on the existing audit surface; no new command and no existing surfaces changed.
+
+### Added
+
+- **`orphan_node` audit finding.** Flags any non-exempt node whose inbound typed-link count is zero. Exemptions: the graph root (`depth 0`) and depth-1 composite/collection-index nodes; depth-1 *leaf* Things are still flagged. Advisory severity; message: `No other node links to this Thing — reachable only via its parent collection.`
+- **`spandrel audit --kinds orphan_node`** surfaces and filters orphan findings through the existing audit CLI (also shown inline and rankable in the priority queue). Implemented as a new `detectOrphanNode` heuristic in `src/audit/`, wired through the audit pass, with `orphan_node` registered as a `ValidationWarning` type.
+
 ## [0.12.0] — 2026-05-26
 
 Deployment-skills release. Every plugin scaffolded by `spandrel init` now ships two skills so the graph is operational on install, not just queryable — the agent knows how to orient to the attached brain and how to write back to it. Skill content is static: everything graph-specific is discovered at runtime over MCP, so no template-substitution machinery is introduced. Docs land the plug-and-play brain framing and reconcile the two-plugin distribution model. Additive — no existing surfaces changed; the new files appear in the plugin scaffold only.

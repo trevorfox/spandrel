@@ -494,3 +494,38 @@ describe("filterAuditWarnings", () => {
     expect(filterAuditWarnings(sample, { severity: "warning" })).toEqual([]);
   });
 });
+
+describe("runAudit — orphan_node surfacing", () => {
+  let root: string;
+  beforeEach(() => {
+    root = tmpGraph();
+  });
+  afterEach(() => {
+    rmrf(root);
+  });
+
+  it("--kinds orphan_node surfaces nodes nothing links to", async () => {
+    const out = makeSink();
+    const err = makeSink();
+    const result = await runAudit({
+      rootDir: root,
+      kinds: ["orphan_node"],
+      stdout: out.write,
+      stderr: err.write,
+    });
+
+    expect(result.code).toBe(0);
+    const paths = result.warnings.map((w) => w.path);
+    // alice, carol, dave have no inbound typed links → orphans.
+    expect(paths).toContain("/people/alice");
+    expect(paths).toContain("/people/carol");
+    expect(paths).toContain("/people/dave");
+    // bob is linked-to by alice (led-by) → not an orphan.
+    expect(paths).not.toContain("/people/bob");
+    // The People collection (depth-1 composite) is an exempt nav root.
+    expect(paths).not.toContain("/people");
+    // The --kinds filter held: every surfaced warning is the orphan type.
+    expect(result.warnings.every((w) => w.type === "orphan_node")).toBe(true);
+    expect(out.lines.join("\n")).toMatch(/\[orphan_node\]/);
+  });
+});

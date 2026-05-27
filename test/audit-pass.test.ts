@@ -159,6 +159,7 @@ describe("runAuditPass", () => {
       "thin_body",
       "overlong_body",
       "staleness",
+      "orphan_node",
     ]);
     const auditWarnings = warnings.filter((w) => auditTypes.has(w.type));
     expect(auditWarnings).toEqual([]);
@@ -551,5 +552,110 @@ describe("runAuditPass", () => {
       (w) => w.path === parent.path && w.type === "thin_body",
     );
     expect(thinBody).toBeDefined();
+  });
+});
+
+describe("orphan_node detection", () => {
+  it("flags unlinked nodes and exempts nav roots + linked nodes", async () => {
+    const root = makeNode({
+      path: "/",
+      name: "Root",
+      nodeType: "composite",
+      depth: 0,
+      parent: null,
+      children: ["/architecture", "/toplevel-note"],
+    });
+    const collection = makeNode({
+      path: "/architecture",
+      name: "Architecture",
+      description:
+        "The architecture collection — a top-level entry point reached from the graph root and not linked from anywhere",
+      nodeType: "composite",
+      depth: 1,
+      parent: "/",
+      children: ["/architecture/orphan", "/architecture/linked"],
+    });
+    const orphan = makeNode({
+      path: "/architecture/orphan",
+      name: "Orphan",
+      description:
+        "A leaf Thing that was authored but nothing in the graph ever links to it across the whole tree",
+      nodeType: "leaf",
+      depth: 2,
+      parent: "/architecture",
+    });
+    const linked = makeNode({
+      path: "/architecture/linked",
+      name: "Linked",
+      description:
+        "A leaf Thing that the orphan node points at via a typed link, so it has a non-zero in-degree here",
+      nodeType: "leaf",
+      depth: 2,
+      parent: "/architecture",
+    });
+    const topLevelLeaf = makeNode({
+      path: "/toplevel-note",
+      name: "Top-level note",
+      description:
+        "A stray top-level leaf file that sits directly under the root and that nothing in the graph links to",
+      nodeType: "leaf",
+      depth: 1,
+      parent: "/",
+    });
+    const edges: SpandrelEdge[] = [
+      {
+        from: "/architecture/orphan",
+        to: "/architecture/linked",
+        type: "link",
+        linkType: "relates-to",
+        description: "relates to the linked node",
+      },
+    ];
+    const store = await storeWithNodes(
+      [root, collection, orphan, linked, topLevelLeaf],
+      edges,
+    );
+
+    await runAuditPass(store, "2026-05-10T00:00:00Z");
+
+    const orphanPaths = (await store.getWarnings())
+      .filter((w) => w.type === "orphan_node")
+      .map((w) => w.path);
+
+    expect(orphanPaths).toContain("/architecture/orphan");
+    expect(orphanPaths).toContain("/toplevel-note");
+    expect(orphanPaths).not.toContain("/architecture/linked");
+    expect(orphanPaths).not.toContain("/");
+    expect(orphanPaths).not.toContain("/architecture");
+  });
+
+  it("uses the documented orphan_node message", async () => {
+    const root = makeNode({
+      path: "/",
+      name: "Root",
+      nodeType: "composite",
+      depth: 0,
+      parent: null,
+      children: ["/a"],
+    });
+    const a = makeNode({
+      path: "/a",
+      name: "A",
+      description:
+        "A depth-one leaf that nothing links to, so it should be flagged as an orphan node by the pass here",
+      nodeType: "leaf",
+      depth: 1,
+      parent: "/",
+    });
+    const store = await storeWithNodes([root, a]);
+
+    await runAuditPass(store, "2026-05-10T00:00:00Z");
+
+    const orphan = (await store.getWarnings()).find(
+      (w) => w.type === "orphan_node" && w.path === "/a",
+    );
+    expect(orphan).toBeDefined();
+    expect(orphan?.message).toContain("[orphan_node]");
+    expect(orphan?.message).toContain("No other node links to this Thing");
   });
 });

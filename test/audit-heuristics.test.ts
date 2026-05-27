@@ -5,6 +5,7 @@ import {
   detectDifferentialStaleness,
   detectHighFanInLowFreshness,
   detectMissingEdgeDescription,
+  detectOrphanNode,
   detectOverlongBody,
   detectStubMarkers,
   detectTautologousEdgeDescription,
@@ -1012,5 +1013,42 @@ describe("auditNode (freshness integration)", () => {
       childNames: ["Philosophy", "Hypothesis", "Content Model"],
     });
     expect(findings.every((f) => f.kind !== "staleness")).toBe(true);
+  });
+});
+
+describe("detectOrphanNode", () => {
+  it("flags a deep leaf nothing links to", () => {
+    const finding = detectOrphanNode(0, 2, "leaf");
+    expect(finding?.kind).toBe("orphan_node");
+    expect(finding?.severity).toBe("advisory");
+    expect(finding?.message).toContain("No other node links to this Thing");
+  });
+
+  it("flags a depth-1 leaf (stray top-level file)", () => {
+    expect(detectOrphanNode(0, 1, "leaf")?.kind).toBe("orphan_node");
+  });
+
+  it("does not flag a node with inbound links", () => {
+    expect(detectOrphanNode(3, 2, "leaf")).toBeNull();
+  });
+
+  it("exempts the graph root (depth 0)", () => {
+    expect(detectOrphanNode(0, 0, "composite")).toBeNull();
+  });
+
+  it("exempts a depth-1 collection index (composite)", () => {
+    expect(detectOrphanNode(0, 1, "composite")).toBeNull();
+  });
+
+  it("returns null when inDegree is unknown", () => {
+    expect(detectOrphanNode(undefined, 2, "leaf")).toBeNull();
+  });
+
+  it("flags a deep composite (e.g. an unlinked sub-collection)", () => {
+    expect(detectOrphanNode(0, 2, "composite")?.kind).toBe("orphan_node");
+  });
+
+  it("flags when depth is unknown (no exemption can apply)", () => {
+    expect(detectOrphanNode(0, undefined, "leaf")?.kind).toBe("orphan_node");
   });
 });

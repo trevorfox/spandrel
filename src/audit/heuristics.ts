@@ -755,6 +755,43 @@ export function detectHighFanInLowFreshness(
 }
 
 /**
+ * Orphan node: a Thing that nothing else in the graph links to. `inDegree`
+ * counts only inbound typed `link` edges (hierarchy/containment and
+ * `authored_by` are excluded upstream), so `inDegree === 0` means no typed
+ * edge points at this node — an agent following links would never reach it;
+ * it's discoverable only by walking the tree.
+ *
+ * Navigation roots are exempt: the graph root (`depth 0`) and depth-1
+ * composite/index nodes (top-level collections like `/architecture`) are
+ * primary entry points reached from root and legitimately carry no inbound
+ * links. Depth-1 *leaf* Things are NOT exempt — a stray top-level file nobody
+ * links is still an orphan.
+ *
+ * @param inDegree - Count of incoming typed-link references (caller-computed).
+ *   When undefined the detector can't decide and returns null.
+ * @param depth - The node's tree depth (root = 0). When undefined, no
+ *   navigation-root exemption applies and an orphan finding is emitted.
+ * @param nodeType - "leaf" | "composite" | undefined. When undefined at
+ *   depth 1, the composite exemption is not applied.
+ */
+export function detectOrphanNode(
+  inDegree: number | undefined,
+  depth: number | undefined,
+  nodeType: NodeAuditInput["nodeType"],
+): Finding | null {
+  if (inDegree === undefined || inDegree > 0) return null;
+  // Exempt navigation roots: the graph root and top-level collection indexes.
+  if (depth === 0) return null;
+  if (depth === 1 && nodeType === "composite") return null;
+  return {
+    kind: "orphan_node",
+    severity: "advisory",
+    message:
+      "No other node links to this Thing — reachable only via its parent collection.",
+  };
+}
+
+/**
  * Run all cheap heuristics against a single node. Returns every Finding that
  * fires; an empty array means clean.
  *
@@ -871,6 +908,18 @@ export function auditNode(input: NodeAuditInput): Finding[] {
     );
     if (hfFinding) findings.push(hfFinding);
   }
+
+  // --- Structural detectors -----------------------------------------------
+  // Orphan: nothing in the graph links to this node. Uses caller-computed
+  // inDegree plus depth/nodeType for the nav-root exemption. Kept as the
+  // clearly-delimited tail block (like the freshness detectors above) so
+  // parallel-workstream rebases get a clean three-way merge.
+  const orphanFinding = detectOrphanNode(
+    input.inDegree,
+    input.depth,
+    input.nodeType,
+  );
+  if (orphanFinding) findings.push(orphanFinding);
 
   return findings;
 }

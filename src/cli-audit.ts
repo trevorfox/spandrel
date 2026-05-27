@@ -50,6 +50,7 @@ const AUDIT_TYPES = new Set<ValidationWarning["type"]>([
   "thin_body",
   "overlong_body",
   "staleness",
+  "orphan_node",
   // WS-C3 — collection-schema validator
   "missing_required_field",
   "field_enum_violation",

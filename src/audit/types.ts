@@ -9,7 +9,7 @@
  * specs/2026-05-10-authoring-audit-heuristics.md.
  */
 
-import type { ValidationWarning } from "../compiler/types.js";
+import type { SpandrelNode, ValidationWarning } from "../compiler/types.js";
 
 export type FindingKind =
   | "toc_overlap"
@@ -23,7 +23,9 @@ export type FindingKind =
   | "overlong_body"
   // Single kind for all three freshness detectors (G2: see WS-A3 plan).
   // `detail.subkind` distinguishes "absolute" / "differential" / "high_fanin".
-  | "staleness";
+  | "staleness"
+  // A node with zero inbound typed links — nothing in the graph points at it.
+  | "orphan_node";
 
 export type FindingSeverity = "advisory" | "warning";
 
@@ -114,6 +116,19 @@ export interface NodeAuditInput {
    * Caller computes this from the graph (it's not derivable from the node alone).
    */
   inDegree?: number;
+
+  /**
+   * The node's tree depth (root = 0). Used by `detectOrphanNode` to exempt
+   * navigation roots. Optional — when omitted the orphan detector treats the
+   * node as non-exempt.
+   */
+  depth?: number;
+
+  /**
+   * The node's type ("leaf" or "composite"). Used by `detectOrphanNode` to
+   * exempt depth-1 collection index nodes. Optional.
+   */
+  nodeType?: SpandrelNode["nodeType"];
 
   /**
    * Timestamps of related nodes (parent and/or recently-edited siblings) used
