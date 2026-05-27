@@ -131,6 +131,8 @@ function findingKindToWarningType(
       return "overlong_body";
     case "staleness":
       return "staleness";
+    case "orphan_node":
+      return "orphan_node";
   }
 }
 

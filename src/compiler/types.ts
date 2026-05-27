@@ -60,6 +60,7 @@ export interface ValidationWarning {
     | "thin_body"               // body shorter than threshold
     | "overlong_body"           // body longer than threshold
     | "staleness"               // 3 freshness subkinds (subkind in message)
+    | "orphan_node"             // node has zero inbound typed links
     // --- Collection-schema validator warnings (WS-C3) ---
     // Emitted by `src/audit/schemas.ts` when a DESIGN.md declares
     // `schema:` and/or `graph:` and a member doesn't conform. Advisory;
