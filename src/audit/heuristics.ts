@@ -909,6 +909,18 @@ export function auditNode(input: NodeAuditInput): Finding[] {
     if (hfFinding) findings.push(hfFinding);
   }
 
+  // --- Structural detectors -----------------------------------------------
+  // Orphan: nothing in the graph links to this node. Uses caller-computed
+  // inDegree plus depth/nodeType for the nav-root exemption. Kept as the
+  // clearly-delimited tail block (like the freshness detectors above) so
+  // parallel-workstream rebases get a clean three-way merge.
+  const orphanFinding = detectOrphanNode(
+    input.inDegree,
+    input.depth,
+    input.nodeType,
+  );
+  if (orphanFinding) findings.push(orphanFinding);
+
   return findings;
 }
 

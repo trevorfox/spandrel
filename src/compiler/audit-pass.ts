@@ -331,6 +331,8 @@ export async function runAuditPass(
       updated: node.updated,
       created: node.created,
       inDegree: inDegree.get(node.path) ?? 0,
+      depth: node.depth,
+      nodeType: node.nodeType,
       neighborUpdates,
       now: referenceNow,
     };
