@@ -19,15 +19,15 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // Dev-mode proxy to the spandrel dev server running on :4000. Makes
+      // Dev-mode proxy to the spandrel dev server running on 127.0.0.1:4000. Makes
       // graph.json and /events work when running `vite dev` standalone.
-      "/graph.json": "http://localhost:4000",
-      "/events": { target: "http://localhost:4000", ws: false },
-      "/node": "http://localhost:4000",
-      "/content": "http://localhost:4000",
-      "/graph": "http://localhost:4000",
-      "/search": "http://localhost:4000",
-      "/linkTypes": "http://localhost:4000",
+      "/graph.json": "http://127.0.0.1:4000",
+      "/events": { target: "http://127.0.0.1:4000", ws: false },
+      "/node": "http://127.0.0.1:4000",
+      "/content": "http://127.0.0.1:4000",
+      "/graph": "http://127.0.0.1:4000",
+      "/search": "http://127.0.0.1:4000",
+      "/linkTypes": "http://127.0.0.1:4000",
     },
   },
 });

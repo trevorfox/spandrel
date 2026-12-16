@@ -24,7 +24,7 @@ Every conformant Access Policy answers four questions, two for reads and two for
 - **Resolve level** — given an actor and a path, return the [access level](/architecture/access) that actor has at that path.
 - **Check write** — given an actor and a path, return whether that actor can modify the node at that path.
 - **Shape node** — given a node and an access level, trim the node to what's visible at that level. Returns null if the level is `none`.
-- **Shape edge** — given an edge and an access level, trim the edge to what's visible. Returns null if the actor can't see the target.
+- **Shape edge** — given an edge and the actor's levels on its two endpoints, trim the edge to what's visible. Returns null if the actor can't see either endpoint, or if the edge is a body-derived `mentions` link and the actor can't read its source's body.
 
 Together these answer everything a wire surface needs: what to include in a response, and whether to allow a write.
 
@@ -50,6 +50,24 @@ Every conformant implementation preserves these:
 - **Monotonicity** — information visible at a level is also visible at all higher levels. Higher access never hides information.
 - **Null shaping** — shaping a node at level `none` returns null. There is no "redacted shell" state distinct from invisibility.
 - **Read–write orthogonality** — read level and write capability are independent axes. Write is not a level above traverse; it is a separate gate.
+- **Exists reveals path and name only** — at level `exists` an actor learns that a node is there and what it is called, never its description, structure, body, or history. This holds wherever the node appears in a response: as the requested node, as a child in a listing, or as the far end of a link.
+- **Mentions follow the body** — an inline `[text](/path)` link compiles to a `mentions` edge that exposes the structure of its source's body. It is visible only to an actor with `content` on the source node, in either direction: a node's outgoing mentions need `content` on that node, and its incoming mentions need `content` on each mentioning node.
+- **Child lists hold visible paths only** — any list of child paths (a node's `children`, or a child summary's own `children`) contains only paths the actor holds at least `exists` on. A hidden node is never revealed by being listed under a visible parent.
+
+## What each level reveals on the wire
+
+Wire surfaces shape every node they serialize — the requested node, each child, each link endpoint — by the actor's level on *that* node:
+
+| Level | Revealed |
+|---|---|
+| `exists` | Path and name |
+| `description` | Adds description, structural metadata (type, depth, parent, children), and link edges with their type and description |
+| `content` | Adds the body and history metadata (created, updated, author) |
+| `traverse` | Same fields as `content` |
+
+A link edge is visible when both endpoints are at least `exists`; its far endpoint's description comes along only when the actor holds `description` or higher on that endpoint.
+
+Body-derived `mentions` edges are the exception to the endpoint rule: they additionally need `content` on their source node, on every wire surface (MCP, REST, and the static `publish` bundle). Child path lists are filtered the same way everywhere: `shapeNode` returns a node's `children` as stored, and the wire surface drops paths the actor cannot see before serializing.
 
 ## Wire surface contract
 
@@ -62,6 +80,10 @@ Every wire surface must:
 4. Treat write authority as gated solely by the policy. The protocol does not gate independently.
 
 This is the property the framework reaches for: one policy, one enforcement point, every surface consistent.
+
+## Surfaces outside the policy
+
+One served surface deliberately bypasses the policy: the `dev` server's raw routes (`/graph.json`, `/<path>.md`, `/<path>.json`). They are the author's own view of the files — equivalent to reading the markdown on disk — and are reachable only from the local machine by default, because `dev` binds to loopback unless started with `--host`. Exposing them on another interface is an explicit opt-in that `dev` warns about. Everything else that serves the graph — MCP, REST, and the `publish` bundle — goes through the policy. See [CLI](/architecture/cli).
 
 ## Wire access vs file access
 

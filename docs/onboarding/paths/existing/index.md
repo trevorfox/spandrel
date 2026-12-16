@@ -51,7 +51,7 @@ Edit in place, minimum disruption. Work in this order:
 
 1. **Fix breaking issues first.** Unblock compile warnings, fix broken links, add missing `name`/`description` fields.
 2. **Add missing `DESIGN.md` files.** For every collection without one, write a `DESIGN.md` describing what a well-formed member looks like. Lift the shape from existing high-quality members.
-3. **Normalize edge types.** Build a frequency list of `links[].type` values. If three variants mean the same thing (`owned_by`, `owner`, `aml`), pick one and normalize — optionally declare the vocabulary as `/linkTypes/` per [linking](/patterns/linking).
+3. **Normalize edge types.** Build a frequency list of `links[].type` values. If three variants mean the same thing (`owned_by`, `owner`, `aml`), pick one and normalize — optionally declare the vocabulary in `_links/config.yaml` per [linking](/patterns/linking).
 4. **Promote inline prose references to frontmatter links** where the relationship is named and recurring. Leave incidental prose mentions as inline.
 5. **Split non-atomic nodes.** Any node that describes three distinct Things should become three nodes with cross-links.
 6. **Fill description gaps.** Walk the graph; any node where the description doesn't stand alone gets rewritten.

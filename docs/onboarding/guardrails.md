@@ -37,7 +37,7 @@ The happy path is a globally-installed CLI pointed at a knowledge repo:
 
 ```bash
 spandrel compile <kb-root>     # one-shot validation
-spandrel dev <kb-root>         # REST + viewer + watcher at :4000
+spandrel dev <kb-root>         # REST + viewer + watcher at 127.0.0.1:4000 (loopback only; --host to change)
 spandrel mcp <kb-root>         # stdio MCP server for agents
 ```
 

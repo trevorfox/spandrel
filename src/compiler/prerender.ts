@@ -131,7 +131,8 @@ export function buildJsonLd(
     };
   }
 
-  const visibleChildren = node.children.filter((p) => nodesByPath.has(p));
+  // Access-shaped nodes (exists-level in a public bundle) may omit children.
+  const visibleChildren = (node.children ?? []).filter((p) => nodesByPath.has(p));
   if (visibleChildren.length > 0) {
     ld.hasPart = visibleChildren.map((p) => ({
       "@id": nodeCanonicalUrl(p, base, siteUrl),
@@ -282,7 +283,7 @@ export function renderPage(input: RenderPageInput): string {
   const description = node.description || "";
   const jsonLd = buildJsonLd(node, graph, base, siteUrl);
 
-  const bodyHtml = renderBody(node.content);
+  const bodyHtml = renderBody(node.content ?? "");
 
   // Root node (if present) provides the sitewide masthead text — name +
   // tagline. Same-size text, no H1 hierarchy. For crawlers and no-JS users

@@ -65,11 +65,13 @@ When an actor carries an explicit `roles` array, the policy uses that. Otherwise
 
 ## Conformance
 
-The four invariants are checked in `conformance.ts`. Third-party AccessPolicy implementations (a Postgres-backed policy, a JWT-claims-driven policy, an LDAP-backed policy) should pass `runAccessPolicyConformance` against their own factory. The kit asserts:
+The six invariants are checked in `conformance.ts`. Third-party AccessPolicy implementations (a Postgres-backed policy, a JWT-claims-driven policy, an LDAP-backed policy) should pass `runAccessPolicyConformance` against their own factory. The kit asserts:
 
 1. Every `(actor, path)` with `canWrite=true` has `resolveLevel ≥ content`.
 2. Fields visible at level X are visible at every level above X.
 3. `shapeNode(node, "none")` returns null for any node.
 4. There exist actor pairs that share a read level but differ on write authority.
+5. `shapeNode(node, "exists")` returns no field beyond `path` and `name`.
+6. `shapeEdge` returns null for a `mentions` edge unless the source level is at least `content`.
 
 If any of these fail, the surface contract is broken.

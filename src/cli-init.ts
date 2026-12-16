@@ -419,7 +419,7 @@ After install, this plugin's MCP server (\`${input.name}\`) attaches automatical
 ## Local development
 
 \`\`\`bash
-spandrel dev ./knowledge       # local viewer at http://localhost:4000
+spandrel dev ./knowledge       # local viewer at http://127.0.0.1:4000
 spandrel compile ./knowledge   # one-shot compile, prints warnings
 \`\`\`
 
@@ -613,7 +613,7 @@ ${description}
 ## Quickstart
 
 \`\`\`bash
-spandrel dev .          # local viewer at http://localhost:4000
+spandrel dev .          # local viewer at http://127.0.0.1:4000
 spandrel compile .      # one-shot compile, prints warnings
 spandrel mcp .          # MCP server for agent clients (stdio)
 \`\`\`

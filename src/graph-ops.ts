@@ -504,6 +504,26 @@ export interface NavigateNeighbor {
   linkDescription: string | null;
 }
 
+/**
+ * Options for `resolveNavigate`. `edgeFilter` lets a wire surface drop link
+ * edges (e.g. ones the actor may not see) *before* neighbour de-duplication,
+ * so a filtered edge never shadows a visible edge to the same neighbour.
+ */
+export interface NavigateOptions extends ChildResolutionOptions {
+  edgeFilter?: (
+    edge: { from: string; to: string; linkType?: string; description?: string },
+    relation: "outgoing" | "incoming"
+  ) => boolean;
+  /**
+   * Whether `keyword` may match a neighbour's description. When it returns
+   * false for a path (e.g. the reader sees that neighbour only at
+   * `exists`), the keyword matches the neighbour's name and path only, so
+   * the filter cannot be used to probe a description the reader may not
+   * read. Defaults to always true.
+   */
+  canMatchDescription?: (path: string) => boolean;
+}
+
 export interface NavigateResult {
   path: string;
   name: string;
@@ -516,7 +536,7 @@ export async function resolveNavigate(
   nodePath: string,
   keyword?: string,
   edgeType?: string,
-  options: ChildResolutionOptions = {}
+  options: NavigateOptions = {}
 ): Promise<NavigateResult | null> {
   const node = await store.getNode(nodePath);
   if (!node) return null;
@@ -527,6 +547,13 @@ export async function resolveNavigate(
 
   function matchesKeyword(n: SpandrelNode, edgeDesc?: string): boolean {
     if (!kw) return true;
+    if (options.canMatchDescription && !options.canMatchDescription(n.path)) {
+      return (
+        n.name.toLowerCase().includes(kw) ||
+        n.path.toLowerCase().includes(kw) ||
+        (edgeDesc?.toLowerCase().includes(kw) ?? false)
+      );
+    }
     return (
       n.name.toLowerCase().includes(kw) ||
       n.description.toLowerCase().includes(kw) ||
@@ -562,6 +589,7 @@ export async function resolveNavigate(
   const outEdges = await store.getEdges({ from: nodePath, type: "link" });
   const outTargetMap = await store.getNodes(outEdges.map((e) => e.to));
   for (const edge of outEdges) {
+    if (options.edgeFilter && !options.edgeFilter(edge, "outgoing")) continue;
     const target = outTargetMap.get(edge.to);
     if (target && !seen.has(edge.to) && matchesEdgeType(edge.linkType) && matchesKeyword(target, edge.description)) {
       seen.add(edge.to);
@@ -580,6 +608,7 @@ export async function resolveNavigate(
   const inEdges = await store.getEdges({ to: nodePath, type: "link" });
   const inSourceMap = await store.getNodes(inEdges.map((e) => e.from));
   for (const edge of inEdges) {
+    if (options.edgeFilter && !options.edgeFilter(edge, "incoming")) continue;
     const source = inSourceMap.get(edge.from);
     if (source && !seen.has(edge.from) && matchesEdgeType(edge.linkType) && matchesKeyword(source, edge.description)) {
       seen.add(edge.from);

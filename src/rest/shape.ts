@@ -160,8 +160,8 @@ export async function shapeNodeAsJson(
   const outgoing = await getOutgoingLinks(store, nodePath);
   const incoming = await getIncomingLinks(store, nodePath);
 
-  out.outgoing = await collectVisibleReferences(store, policy, actor, outgoing);
-  out.incoming = await collectVisibleReferences(store, policy, actor, incoming);
+  out.outgoing = await collectVisibleReferences(store, policy, actor, outgoing, nodePath, level, "outgoing");
+  out.incoming = await collectVisibleReferences(store, policy, actor, incoming, nodePath, level, "incoming");
 
   return out;
 }
@@ -174,7 +174,10 @@ async function collectVisibleReferences(
     to: string;
     type: string | null;
     description: string | null;
-  }>
+  }>,
+  nodePath: string,
+  nodeLevel: AccessLevel,
+  direction: "outgoing" | "incoming"
 ): Promise<NodeReference[]> {
   const targetMap = await store.getNodes(refs.map((r) => r.to));
   const out: NodeReference[] = [];
@@ -182,6 +185,17 @@ async function collectVisibleReferences(
     const target = targetMap.get(ref.to);
     const level = policy.resolveLevel(actor, ref.to, target?.frontmatter ?? {});
     if (level === "none") continue;
+    // Edge gate: endpoint visibility plus the body-derived mentions rule
+    // (a mention needs `content` on the node whose body it comes from).
+    const edge: SpandrelEdge =
+      direction === "outgoing"
+        ? { from: nodePath, to: ref.to, type: "link", linkType: ref.type ?? undefined }
+        : { from: ref.to, to: nodePath, type: "link", linkType: ref.type ?? undefined };
+    const shaped =
+      direction === "outgoing"
+        ? policy.shapeEdge(edge, nodeLevel, level)
+        : policy.shapeEdge(edge, level, nodeLevel);
+    if (!shaped) continue;
     out.push({
       href: nodeHref(ref.to),
       path: ref.to,

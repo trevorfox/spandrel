@@ -146,15 +146,15 @@ Any `[label](/internal/path)` in a node's prose gets extracted as a graph edge w
 
 > "In Q2 we onboarded [Acme Corp](/clients/acme) and started [Project Alpha](/projects/alpha)."
 
-That sentence creates two edges without touching frontmatter. Frontmatter links are for *curated, named* relationships (`active_project`, `account_lead`); inline links are for *incidental prose references*. Both show up in navigation tools; the `linkType` distinguishes intent.
+That sentence creates two edges without touching frontmatter. Frontmatter links are for *curated, named* relationships (`active_project`, `account_lead`); inline links are for *incidental prose references*. Both are edges in the graph and show up in `get_references()`; the `linkType` distinguishes intent. `context()` returns the body, so a node's own inline links are read there rather than repeated in its outgoing list, and a declared link to the same target takes precedence over a mention of it.
 
 ### Declaring the link vocabulary (optional but encouraged)
 
-If the graph relies on a few named relationships — `owns`, `depends-on`, `account_lead` — nudge the user to declare them as Things in a `/linkTypes/` collection. Each file names and describes one relationship class; filename stem is the canonical key. See [docs/patterns/linking.md](docs/patterns/linking.md) for the format.
+If the graph relies on a few named relationships whose meaning isn't self-evident — `realized-by`, `affects`, `account_lead` — nudge the user to declare them in `_links/config.yaml`. Each entry is keyed by the type stem and carries an optional `description`. See [docs/patterns/linking.md](docs/patterns/linking.md) for the format and the opt-in `enforce` / `min_uses` governance.
 
-Declared link types surface in two ways: every edge using that type gets a `linkTypeDescription` in `context()` and `get_references()` answers, and the MCP server advertises the vocabulary in its instructions. Undeclared link types still work — they just lack the description. Declare the ones whose meaning isn't self-evident.
+The registry is an authoring artifact: it gives authors one place to scan the vocabulary and lets the compiler warn about unknown or underused types. It is not pushed into agent context — agents see each edge's own `linkType` and `description`, so the per-edge description is what carries meaning at traversal time. Undeclared link types still work.
 
-**Concepts introduced:** Links as graph edges, backlinks (automatic), typed relationships, inline prose links as implicit edges, the `/linkTypes/` vocabulary for relationship classes.
+**Concepts introduced:** Links as graph edges, backlinks (automatic), typed relationships, inline prose links as implicit edges, the `_links/config.yaml` vocabulary for relationship classes.
 
 ## Level 5: The Graph Is Live
 

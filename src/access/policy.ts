@@ -20,6 +20,15 @@ export function accessLevelAtLeast(level: AccessLevel, minimum: AccessLevel): bo
   return ACCESS_LEVEL_ORDER.indexOf(level) >= ACCESS_LEVEL_ORDER.indexOf(minimum);
 }
 
+/**
+ * Inline `[text](/path)` body links compile to `link` edges typed
+ * `mentions`. They expose the structure of the source's body, so they are
+ * visible only to an actor who can read that body.
+ */
+export function isBodyDerivedEdge(edge: { type?: string; linkType?: string | null }): boolean {
+  return (edge.type === undefined || edge.type === "link") && edge.linkType === "mentions";
+}
+
 function pathMatchesPattern(nodePath: string, pattern: string): boolean {
   if (pattern === "/**") return true;
   if (pattern.endsWith("/**")) {
@@ -163,7 +172,8 @@ export class AccessPolicy {
 
   /**
    * Gate an edge by endpoint visibility. Returns null when either endpoint
-   * is invisible to the actor.
+   * is invisible to the actor, or when the edge is a body-derived `mentions`
+   * link and the actor cannot read the source's body (level < `content`).
    */
   shapeEdge(
     edge: SpandrelEdge,
@@ -172,6 +182,7 @@ export class AccessPolicy {
   ): ShapedEdge | null {
     if (!accessLevelAtLeast(fromLevel, "exists")) return null;
     if (!accessLevelAtLeast(toLevel, "exists")) return null;
+    if (isBodyDerivedEdge(edge) && !accessLevelAtLeast(fromLevel, "content")) return null;
     return {
       from: edge.from,
       to: edge.to,

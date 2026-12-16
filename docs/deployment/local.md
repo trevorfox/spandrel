@@ -18,6 +18,8 @@ The [compiler](/architecture/compiler) watches for file changes and recompiles a
 
 This mode is for authoring: writing content, testing structure, exploring the graph via MCP. Single user, single machine, ephemeral [storage](/architecture/storage).
 
+The dev server listens on `127.0.0.1:4000` by default. Its raw routes (`/graph.json`, `/<path>.md`, `/<path>.json`) are the author's ungated view and bypass the [Access Policy](/architecture/access-policy); only the REST routes are gated. Pass `--host <addr>` to listen on another interface (for example `--host 0.0.0.0` in a container) — `dev` warns when that address is not loopback. See [CLI](/architecture/cli) for details.
+
 ## Scaffolding a new graph
 
 ```bash

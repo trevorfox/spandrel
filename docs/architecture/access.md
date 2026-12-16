@@ -37,9 +37,9 @@ Levels provide [progressive disclosure](/patterns/progressive-disclosure) at the
 | Level | What the actor sees |
 |---|---|
 | none | Node is invisible |
-| exists | Path and name only |
-| description | Name, description, and link metadata |
-| content | Full markdown body |
+| exists | Path and name only — never the description, structure, body, or history |
+| description | Name, description, structure (type, depth, parent, children), and link metadata |
+| content | Full markdown body and history (created, updated, author) |
 | traverse | Full content and can follow links |
 
 Each higher level includes everything visible at lower levels — adding access never hides information.

@@ -145,6 +145,7 @@ These exist because some helpers are too granular for the top-level surface but 
 // Pure helpers shared between MCP and REST. Stable.
 import {
   resolveSearch,
+  type SearchAccess,
   resolveGraph,
   MAX_GRAPH_DEPTH,
   resolveReferences,

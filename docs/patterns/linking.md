@@ -106,4 +106,4 @@ In Q2 we onboarded [Acme Corp](/clients/acme) and started
 [Project Alpha](/projects/alpha), led by [Jane](/people/jane).
 ```
 
-That paragraph produces three edges — all with `linkType: "mentions"`. Use frontmatter when the relationship has a *name* (`account_lead`, `depends_on`) that matters for navigation; use inline links for *incidental references* inside prose. Both forms show up in `get_references()` and `context()`; the `linkType` distinguishes intent.
+That paragraph produces three edges — all with `linkType: "mentions"`. Use frontmatter when the relationship has a *name* (`account_lead`, `depends_on`) that matters for navigation; use inline links for *incidental references* inside prose. Both forms show up in `get_references()`; the `linkType` distinguishes intent. `context()` already returns the body, so a node's own inline links are read there rather than repeated in `outgoing`. Incoming mentions still appear as backlinks on the target, and a declared link to the same target takes precedence over a mention of it.

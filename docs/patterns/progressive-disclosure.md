@@ -49,7 +49,7 @@ for what a well-formed client looks like.
 
 ## For agents
 
-Agents use progressive disclosure to navigate efficiently. `get_node` with `depth=2` gives names and descriptions for two levels — enough to orient without reading full content. Only call `get_content` when you've found the right node.
+Agents use progressive disclosure to navigate efficiently. `get_node` gives each child's name and description, and `depth=2` adds the paths one level further down — enough to orient without reading full content. Only call `get_content` when you've found the right node.
 
 ## Path-scale: progressive disclosure across the walk
 

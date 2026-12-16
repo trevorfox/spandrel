@@ -44,7 +44,7 @@ Six collections is the minimum that covers founder, sales, product, and support 
 - **`announced-in`** — a product change was announced in a specific release or post
 - **`depends-on`** — one feature depends on another (keep minimal; use only where load-bearing)
 
-Declare these as `/linkTypes/` once any of them recur more than a few times — see [linking](/patterns/linking).
+Declare these in `_links/config.yaml` once any of them recur more than a few times — see [linking](/patterns/linking).
 
 ## Day-one questions
 

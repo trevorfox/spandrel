@@ -5,7 +5,7 @@ import { compile } from "./compiler/compiler.js";
 import { emitGraph } from "./compiler/emit-graph.js";
 import { loadAccessConfig } from "./access/config.js";
 import { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
-import type { Actor } from "./access/types.js";
+import type { AccessLevel, Actor } from "./access/types.js";
 import type { SpandrelNode, SpandrelEdge, ValidationWarning } from "./compiler/types.js";
 import { InMemoryGraphStore } from "./storage/in-memory-graph-store.js";
 import type { GraphStore } from "./storage/graph-store.js";
@@ -107,34 +107,41 @@ export async function stripPrivateNodes(
 
   const filtered = new InMemoryGraphStore();
   const visiblePaths = new Set<string>();
+  const levels = new Map<string, AccessLevel>();
 
   for (const node of await source.getAllNodes()) {
     const level = policy.resolveLevel(actor, node.path, node.frontmatter);
+    levels.set(node.path, level);
     if (level === "none") continue;
     if (!accessLevelAtLeast(level, "exists")) continue;
 
     const projected = policy.shapeNode(node, level);
     if (!projected) continue;
 
-    // filterNodeFields returns a Partial<SpandrelNode>. Shape the result back
-    // into a full SpandrelNode so the wire format stays consistent — fields
-    // the actor cannot see come through as empty/default values rather than
-    // undefined. The SPA treats missing descriptions or content as "nothing
-    // to show" and renders accordingly.
-    const wireNode: SpandrelNode = {
-      path: node.path,
-      name: projected.name ?? node.name,
-      description: projected.description ?? "",
-      nodeType: projected.nodeType ?? node.nodeType,
-      depth: projected.depth ?? node.depth,
-      parent: projected.parent ?? node.parent,
-      children: projected.children ?? [],
-      content: projected.content ?? "",
-      frontmatter: projected.frontmatter ?? {},
-      created: projected.created ?? null,
-      updated: projected.updated ?? null,
-      author: projected.author ?? null,
-    };
+    // shapeNode returns a Partial<SpandrelNode>. Nothing the policy withheld
+    // is filled back in from the raw node:
+    //  - at `exists` the wire node is exactly `{ path, name }` (matching REST
+    //    and MCP); the bundle writers and prerender tolerate the missing
+    //    fields, and JSON serialization carries only these two keys.
+    //  - at higher levels, withheld fields come through as empty defaults
+    //    ("" / [] / {} / null) — never as the raw node's values. The SPA
+    //    treats missing descriptions or content as "nothing to show".
+    const wireNode: SpandrelNode = accessLevelAtLeast(level, "description")
+      ? {
+          path: node.path,
+          name: projected.name ?? "",
+          description: projected.description ?? "",
+          nodeType: projected.nodeType ?? "leaf",
+          depth: projected.depth ?? 0,
+          parent: projected.parent ?? null,
+          children: projected.children ?? [],
+          content: projected.content ?? "",
+          frontmatter: projected.frontmatter ?? {},
+          created: projected.created ?? null,
+          updated: projected.updated ?? null,
+          author: projected.author ?? null,
+        }
+      : ({ path: node.path, name: projected.name ?? "" } as SpandrelNode);
 
     await filtered.setNode(wireNode);
     visiblePaths.add(node.path);
@@ -143,13 +150,18 @@ export async function stripPrivateNodes(
   // Drop any children references that point at invisible nodes — preserves
   // the tree view for the SPA without leaking the existence of gated nodes.
   for (const node of await filtered.getAllNodes()) {
-    if (node.children.length > 0) {
+    if (node.children && node.children.length > 0) {
       node.children = node.children.filter((p) => visiblePaths.has(p));
     }
   }
 
+  // Endpoint visibility plus the body-derived mentions rule: a mention is
+  // published only when the public actor can read its source's body.
   const edges: SpandrelEdge[] = (await source.getEdges()).filter(
-    (e) => visiblePaths.has(e.from) && visiblePaths.has(e.to)
+    (e) =>
+      visiblePaths.has(e.from) &&
+      visiblePaths.has(e.to) &&
+      policy.shapeEdge(e, levels.get(e.from) ?? "none", levels.get(e.to) ?? "none") !== null
   );
   await filtered.replaceEdges(edges);
 

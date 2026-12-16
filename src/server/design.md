@@ -20,8 +20,8 @@ Read-only (registered for every server):
 
 - **get_node** — read a node with optional depth and content
 - **get_content** — return the markdown body
-- **context** — full node context: content, children, outgoing, incoming
-- **get_references** — typed link edges for a node, optionally filtered by direction
+- **context** — full node context: content, children, outgoing, incoming (capped at 20, with `incomingTotal`, plus `incomingOmitted` / `incomingMore` when cut)
+- **get_references** — typed link edges for a node, optionally filtered by direction; uncapped, with neighbour descriptions
 - **search** — keyword search across node text and edge metadata, gated per match source: results need `description` on the node, body matches and body snippets need `content`, and link-metadata matches need the far endpoint at `exists` or higher (the same rule `context` and `get_references` use to list a link). The gating lives in `resolveSearch` (`src/graph-ops.ts`) so MCP and REST cannot drift
 - **navigate** — filtered one-hop traversal
 - **get_graph** — dump nodes and edges in a subtree
@@ -53,7 +53,7 @@ Descriptions should be under 2048 characters. Longer descriptions waste tokens i
 
 How response formatting affects agent performance, informed by retrieval and context research:
 
-**Root context includes a full tree.** When `context("/")` is called, the response includes a compact tree listing of every node in the graph — path + name + one-line description. For graphs under ~200 nodes, this costs fewer tokens than the incremental navigation it replaces (each tool call has overhead). The agent sees the entire graph in one call and can jump directly to any node. Above ~200 nodes, the tree should be depth-limited with deeper nodes discoverable via traversal.
+**Root context includes a full tree (design target — not yet implemented).** Today `context("/")` returns the root like any other node: its content, children, and links. The target: when `context("/")` is called, the response includes a compact tree listing of every node in the graph — path + name + one-line description. For graphs under ~200 nodes, this costs fewer tokens than the incremental navigation it replaces (each tool call has overhead). The agent sees the entire graph in one call and can jump directly to any node. Above ~200 nodes, the tree should be depth-limited with deeper nodes discoverable via traversal.
 
 **Orientation first, reference second.** Structure the root context response in two parts: (1) the node's own content, children, and links — the structured orientation that helps the agent understand the domain's shape, and (2) the flat tree listing as a scannable reference for direct path lookup. This mirrors the CLAUDE.md pattern: conceptual map at the top, pointers to details below.
 
@@ -62,6 +62,19 @@ How response formatting affects agent performance, informed by retrieval and con
 **Position matters.** Items in the middle of a long list receive less attention than items at the beginning or end (the "lost in the middle" effect). When ordering matters — search results, ranked recommendations — put the most relevant items first. For unordered listings like the tree, alphabetical or structural ordering is fine since the agent scans by path, not position.
 
 **One call per orientation.** An agent's first interaction with the graph should fully orient it. Multi-hop discovery (call root → pick a child → call that → pick again) wastes tool calls on navigation boilerplate and pollutes the agent's context with intermediate results it won't need again. The root context response should make a second orientation call unnecessary.
+
+### Link entries
+
+Link lists are the largest part of most node reads, so the MCP read tools shape them for the reader rather than repeating graph data:
+
+- **Neighbour descriptions are not repeated.** `context` outgoing/incoming entries carry `path`, `name`, `linkType`, `linkDescription`, `direction` — not the neighbour node's own `description`. `navigate` drops the neighbour description on linked (non-child) neighbours. The edge's `linkDescription` is what tells an agent whether to follow it; the neighbour's description is one `context()` call away. Child listings keep their descriptions (they are this node's own outline). `get_references` is the explicit link-detail tool and keeps neighbour descriptions.
+- **Mentions belong to the body.** Inline `[text](/path)` links compile to `mentions` edges whose description is the anchor text. An outgoing mention is listed only when the actor can read the body (≥ `content`) *and* the body is not in the same response — so `context` never lists outgoing mentions, and `get_node` lists them only without `includeContent`. An incoming mention is derived from the source's body, so it needs ≥ `content` on the source. The same access rule applies in `get_references` and `navigate`.
+- **Declared links win over mentions.** When a node both declares a link to a neighbour and mentions it inline, `context` and `get_node` list only the declared link (repeated mentions of one neighbour collapse too). Declared links are never dropped. `get_references` lists every visible edge.
+- **Incoming is capped.** `context.incoming` and `get_node.referencedBy` hold at most 20 entries — declared links before mentions, then by neighbour path — with `incomingTotal` / `referencedByTotal` giving the full count. Only when entries were cut, the response also carries `incomingOmitted` / `referencedByOmitted` (how many were left out) and `incomingMore` / `referencedByMore` (the exact follow-up call, e.g. `get_references('/people/jane', 'incoming')`), so the truncation explains itself without the tool description. Counts are taken after access filtering and dedupe. `get_references(path, "incoming")` is uncapped.
+- **Exists-level nodes keep path and name only.** A node the actor sees only at `exists` contributes nothing beyond `path` and `name` — not as the requested node in `context`/`get_node` (no description, type, depth, parent, or history), not as a child summary, not as a `navigate` neighbour (no description or `nodeType`), and not as a link endpoint (no description in `get_references`). `created`, `updated`, and `author` additionally require `content`. This matches `AccessPolicy.shapeNode` and REST's `shapeNodeAsJson`. Every child path list (a child summary's `children`, `get_node` with `depth`, `get_graph` nodes) keeps only paths the actor can see at `exists` or higher. `get_graph` also applies the exists rule to its nodes and `AccessPolicy.shapeEdge` (endpoint visibility plus the mentions rule) to its edges.
+- **Filters never read what the actor cannot.** `navigate`'s `keyword` matches a neighbour's description only when the actor holds `description` on it; below that it matches name, path, and the edge's own description. `validate` and `get_history` resolve levels with node frontmatter, so metadata deny rules apply, and each warning needs `content` on its own node.
+
+The presentation rules (slim entries, dedupe, the incoming cap, omitting outgoing mentions when the body is present) are MCP-side shaping in `src/server/mcp.ts`; the `graph-ops` helpers still return full data and REST does not apply them. The access rules are shared: MCP routes every link entry through `AccessPolicy.shapeEdge`, the same gate REST uses, so a custom policy's edge rule applies on both surfaces. REST output changed only through those access fixes — mentions need `content` on their source, exists-level nodes are path + name, and child path lists drop hidden paths.
 
 ### MCP vs REST hygiene divergence
 

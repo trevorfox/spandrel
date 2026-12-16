@@ -21,10 +21,10 @@ export function renderNodeAsMarkdown(node: SpandrelNode): string {
   // Start with a minimal, predictable frontmatter shape so tooling can
   // depend on field order. Merge any extra frontmatter the author wrote
   // on top, letting their values win.
-  const frontmatter: Record<string, unknown> = {
-    name: node.name,
-    description: node.description,
-  };
+  // Access-shaped nodes (e.g. an exists-level node in a published bundle)
+  // may carry only path + name, so skip absent fields rather than emit them.
+  const frontmatter: Record<string, unknown> = { name: node.name };
+  if (node.description !== undefined) frontmatter.description = node.description;
 
   // `node.frontmatter` already contains the full parsed frontmatter,
   // including name/description/links/etc. Merge it in so every original

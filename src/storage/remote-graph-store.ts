@@ -34,6 +34,33 @@ import type { Graph } from "../web/types.js";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+/**
+ * A published bundle carries access-shaped nodes: one the public may see
+ * only at `exists` is just `{ path, name }`. Fill the remaining fields with
+ * empty defaults (structure derived from the path alone) so every
+ * `GraphStore` consumer sees a complete `SpandrelNode` — never inventing
+ * data the bundle withheld.
+ */
+function normalizeWireNode(n: Partial<SpandrelNode> & { path: string }): SpandrelNode {
+  const segments = n.path.split("/").filter(Boolean);
+  const derivedParent = n.path === "/" ? null : segments.length <= 1 ? "/" : "/" + segments.slice(0, -1).join("/");
+  return {
+    ...n,
+    path: n.path,
+    name: n.name ?? "",
+    description: n.description ?? "",
+    nodeType: n.nodeType ?? "leaf",
+    depth: n.depth ?? segments.length,
+    parent: n.parent !== undefined ? n.parent : derivedParent,
+    children: n.children ?? [],
+    content: n.content ?? "",
+    frontmatter: n.frontmatter ?? {},
+    created: n.created ?? null,
+    updated: n.updated ?? null,
+    author: n.author ?? null,
+  };
+}
+
 export interface RemoteGraphStoreOptions {
   /** Bundle root URL, e.g. `https://host/kb/`. Trailing slash is optional. */
   bundleUrl: string;
@@ -112,7 +139,7 @@ export class RemoteGraphStore implements GraphStore {
             `Failed to fetch node ${path}: ${res.status} ${res.statusText}`,
           );
         }
-        return (await res.json()) as SpandrelNode;
+        return normalizeWireNode((await res.json()) as Partial<SpandrelNode> & { path: string });
       })();
       this.nodeCache.set(path, cached);
     }
@@ -131,7 +158,7 @@ export class RemoteGraphStore implements GraphStore {
    */
   async getAllNodes(): Promise<SpandrelNode[]> {
     const graph = await this.loadGraph();
-    return graph.nodes.map((n) => ({ ...n, content: "" }) as SpandrelNode);
+    return graph.nodes.map((n) => normalizeWireNode({ ...n, content: "" }));
   }
 
   async getNodes(paths: string[]): Promise<Map<string, SpandrelNode>> {

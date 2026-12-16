@@ -171,6 +171,49 @@ export function runAccessPolicyConformance(
       });
     });
 
+    describe("invariant: `exists` reveals path and name only", () => {
+      const policy = factory(FIXTURE_CONFIG);
+
+      it("shapeNode at `exists` returns no field beyond path and name", () => {
+        const node = makeNode("/clients/acme", {
+          description: "Desc",
+          content: "Body",
+          created: "2025-01-01T00:00:00Z",
+          updated: "2025-06-01T00:00:00Z",
+          author: "/people/jane",
+        });
+        const shaped = policy.shapeNode(node, "exists");
+        expect(shaped).not.toBeNull();
+        // Keys present with an `undefined` value carry nothing and don't count.
+        for (const [key, value] of Object.entries(shaped!)) {
+          if (value === undefined) continue;
+          expect(["path", "name"]).toContain(key);
+        }
+        expect(shaped!.path).toBe("/clients/acme");
+      });
+    });
+
+    describe("invariant: body-derived mentions require content on their source", () => {
+      const policy = factory(FIXTURE_CONFIG);
+      const mention: SpandrelEdge = {
+        from: "/a",
+        to: "/b",
+        type: "link",
+        linkType: "mentions",
+        description: "anchor text",
+      };
+
+      it("shapeEdge hides a mentions edge unless the source is at least `content`", () => {
+        expect(policy.shapeEdge(mention, "exists", "content")).toBeNull();
+        expect(policy.shapeEdge(mention, "description", "content")).toBeNull();
+        expect(policy.shapeEdge(mention, "content", "exists")).not.toBeNull();
+      });
+
+      it("declared links are unaffected", () => {
+        expect(policy.shapeEdge(makeEdge("/a", "/b"), "description", "exists")).not.toBeNull();
+      });
+    });
+
     describe("invariant: null shaping at level `none`", () => {
       const policy = factory(FIXTURE_CONFIG);
 
