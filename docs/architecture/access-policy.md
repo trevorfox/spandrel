@@ -81,6 +81,10 @@ Every wire surface must:
 
 This is the property the framework reaches for: one policy, one enforcement point, every surface consistent.
 
+## Surfaces outside the policy
+
+One served surface deliberately bypasses the policy: the `dev` server's raw routes (`/graph.json`, `/<path>.md`, `/<path>.json`). They are the author's own view of the files — equivalent to reading the markdown on disk — and are reachable only from the local machine by default, because `dev` binds to loopback unless started with `--host`. Exposing them on another interface is an explicit opt-in that `dev` warns about. Everything else that serves the graph — MCP, REST, and the `publish` bundle — goes through the policy. See [CLI](/architecture/cli).
+
 ## Wire access vs file access
 
 The Access Policy governs **wire access**, not file access. Local edits to markdown files via an editor, the file system, or `git pull` bypass the policy entirely — those are governed by file system permissions. The policy applies only at served boundaries.

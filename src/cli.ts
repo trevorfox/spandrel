@@ -33,6 +33,7 @@ import { validatePlugin, type Issue } from "./cli-validate-plugin.js";
 import { emitGraph } from "./compiler/emit-graph.js";
 import { renderNodeAsMarkdown } from "./web/render-node.js";
 import { extensionToNodePath, isSpaFallbackPath, nodeNotFoundResponse } from "./cli-routing.js";
+import { parseDevArgs, listenDevServer } from "./cli-dev.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 const args = process.argv.slice(2);
@@ -42,7 +43,14 @@ if (command === "--version" || command === "-v" || command === "version") {
   console.log(readPackageVersion());
   process.exit(0);
 } else if (command === "dev") {
-  dev(parsePositional(args));
+  let devArgs: ReturnType<typeof parseDevArgs>;
+  try {
+    devArgs = parseDevArgs(args);
+  } catch (err) {
+    console.error(`[spandrel] ${(err as Error).message}`);
+    process.exit(1);
+  }
+  dev(devArgs.rootDir, devArgs.host);
 } else if (command === "mcp") {
   mcp(parsePositional(args));
 } else if (command === "compile") {
@@ -72,7 +80,7 @@ Commands:
   init      Create a new knowledge repo
   init-mcp  Output MCP config JSON for your editor
   compile   Compile and validate the graph
-  dev       Start REST + viewer + file watcher (HTTP at :4000); MCP runs separately via stdio
+  dev       Start REST + viewer + file watcher (HTTP at 127.0.0.1:4000); MCP runs separately via stdio
   mcp       Start the MCP server (stdio) — connect agents via 'spandrel init-mcp' config
   publish   Emit a static bundle (graph.json + SPA) to --out
   mv        Rename a node and cascade frontmatter rewrites
@@ -83,6 +91,7 @@ Commands:
 
 Flags:
   --version, -v       Print the installed version and exit
+  --host <addr>       (dev) Listen address (default 127.0.0.1). Non-loopback exposes the ungated raw routes
   --manifest [path]   (compile) Write a JSON build manifest. Path defaults to spandrel-manifest.json
   --kinds <list>      (audit) Filter to specific audit types (comma-separated)
   --format human|json (audit) Output format (default human)
@@ -111,7 +120,7 @@ async function publishCmd(argv: string[]) {
   await publish(path.resolve(rootDir), opts);
 }
 
-async function dev(rootDir: string) {
+async function dev(rootDir: string, host: string) {
   console.log(`[spandrel] Compiling ${rootDir}...`);
   const store = await compile(rootDir);
   await addGitMetadata(store, rootDir);
@@ -245,12 +254,14 @@ async function dev(rootDir: string) {
     await serveStatic(urlPath, bundleDir, res);
   });
 
+  // Loopback by default: the raw routes above are the author's ungated
+  // view. `--host` opts in to other interfaces (with a warning).
   const port = parseInt(process.env.PORT || "4000", 10);
-  server.listen(port, () => {
-    console.log(`[spandrel] Viewer  http://localhost:${port}/`);
-    console.log(`[spandrel] REST    http://localhost:${port}/{node,content,search,graph,linkTypes}`);
-    console.log(`[spandrel] MCP     stdio — run \`spandrel init-mcp\` for the client config`);
-  });
+  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  await listenDevServer(server, { port, host });
+  console.log(`[spandrel] Viewer  http://${urlHost}:${port}/`);
+  console.log(`[spandrel] REST    http://${urlHost}:${port}/{node,content,search,graph,linkTypes}`);
+  console.log(`[spandrel] MCP     stdio — run \`spandrel init-mcp\` for the client config`);
 
   // Watcher → SSE. chokidar emits rapidly on editor saves (atomic write +
   // rename = 2+ events for one user action), so debounce to one broadcast
