@@ -12,7 +12,7 @@ The MCP server in `mcp.ts` exposes the knowledge graph to AI agents via the Mode
 4. Calls `AccessPolicy.shapeNode` / `shapeEdge` to trim the result.
 5. Returns JSON-encoded text content.
 
-The same factory works for stdio (local development) and streamable HTTP (hosted MCP). Pass `{ store, policy, rootDir, getHistory }` to `createMcpServer`.
+The same factory works for stdio (local development) and streamable HTTP (hosted MCP). Pass `{ store, policy, rootDir, getHistory, decisionProvider }` to `createMcpServer`.
 
 ### Tool surface
 
@@ -28,6 +28,10 @@ Read-only (registered for every server):
 - **validate** — return validation warnings
 - **get_history** — return git history for a node
 
+Guided traversal (registered only when `decisionProvider` is supplied):
+
+- **collect_context** — walk several hops from `start` toward `goal` and return a context pack. See [`src/traversal/design.md`](../traversal/design.md).
+
 Write (registered only when `rootDir` is supplied):
 
 - **create_thing** — create a new node
@@ -35,7 +39,7 @@ Write (registered only when `rootDir` is supplied):
 - **delete_thing** — delete a node and its subtree
 - **move_thing** — rename or move a node, cascading frontmatter rewrites
 
-That is thirteen tools — nine read, four write. Hosts that want to layer their own search (e.g. vector search on a paid tier) can pass `{ skipSearch: true }` when registering and supply their own `search` tool, falling back to `runKeywordSearch` for free-tier callers. `runKeywordSearch` applies the same access gating as the built-in tool; host-supplied search tools are responsible for their own gating (pass `{ policy, actor }` to `resolveSearch` if building on it).
+That is thirteen standard tools — nine read, four write — plus the opt-in `collect_context`. Hosts that want to layer their own search (e.g. vector search on a paid tier) can pass `{ skipSearch: true }` when registering and supply their own `search` tool, falling back to `runKeywordSearch` for free-tier callers. `runKeywordSearch` applies the same access gating as the built-in tool; host-supplied search tools are responsible for their own gating (pass `{ policy, actor }` to `resolveSearch` if building on it).
 
 ### Tool description principles
 

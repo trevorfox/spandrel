@@ -62,4 +62,34 @@ export {
   buildInstructions,
   runKeywordSearch,
 } from "./server/mcp.js";
-export type { McpServerOptions, RegisterReadOnlyToolsOptions } from "./server/mcp.js";
+export type {
+  McpServerOptions,
+  RegisterReadOnlyToolsOptions,
+  BuildInstructionsOptions,
+} from "./server/mcp.js";
+
+// Guided context traversal (System One / Jev)
+export {
+  createJevProvider,
+  DecisionProviderError,
+  JEV_DEFAULT_MODEL,
+  JEV_DEFAULT_ENDPOINT,
+} from "./traversal/decision-provider.js";
+export type {
+  DecisionProvider,
+  DecisionQuestion,
+  DecisionAnswer,
+  DecisionRequest,
+  DecisionResponse,
+  JevProviderOptions,
+} from "./traversal/decision-provider.js";
+export { collectContext } from "./traversal/collect-context.js";
+export type {
+  CollectContextOptions,
+  ContextPack,
+  PackedNode,
+  PackedEdge,
+  FrontierSummary,
+  CoverageEntry,
+  StoppedReason,
+} from "./traversal/collect-context.js";

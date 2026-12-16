@@ -26,7 +26,7 @@ Commands:
 - **init-mcp** — emit MCP client config JSON for editors that consume MCP servers
 - **compile** — compile and validate the graph; print nodes and warnings; exit
 - **dev** — compile, watch for file changes, serve the [REST](/architecture/rest) wire surface and the web viewer. Listens on `127.0.0.1:4000` by default (`PORT` sets the port); `--host <addr>` opts in to other interfaces
-- **mcp** — compile, watch, serve the [MCP server](/architecture/mcp) over stdio
+- **mcp** — compile, watch, serve the [MCP server](/architecture/mcp) over stdio. `--jev` adds the `collect_context` tool ([guided traversal](/architecture/guided-traversal)); it needs `TYPESAFE_API_KEY` and sends graph content to the TypeSafe API. `--jev-model <name>` overrides the model.
 - **publish** — emit a static bundle (`graph.json` + SPA) for hosting on a CDN
 - **mv** — rename or move a node, rewriting every referrer's frontmatter links automatically. Previews the edit plan; requires `--yes` to mutate the filesystem. `--dry-run` previews and exits 0.
 - **rm** — delete a node and its subtree. Refuses by default when inbound declared-link referrers exist; `--cascade` strips dead link entries from every referrer's frontmatter before deleting. Previews the edit plan; requires `--yes` to mutate.

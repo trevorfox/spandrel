@@ -315,6 +315,39 @@ describe("writeMcpConfig", () => {
     });
     expect(fs.existsSync(captured)).toBe(false);
   });
+
+  it("passes --jev and TYPESAFE_API_KEY only in jev mode", async () => {
+    const stdCfg = await writeMcpConfig({ graphRoot: "/tmp/g", traverser: "standard" });
+    try {
+      const parsed = JSON.parse(await fsp.readFile(stdCfg, "utf8"));
+      expect(parsed.mcpServers.spandrel.args).not.toContain("--jev");
+      expect(parsed.mcpServers.spandrel.env).toBeUndefined();
+    } finally {
+      await fsp.rm(path.dirname(stdCfg), { recursive: true, force: true });
+    }
+
+    const prevKey = process.env.TYPESAFE_API_KEY;
+    process.env.TYPESAFE_API_KEY = "ts_unit_test";
+    try {
+      const jevCfg = await writeMcpConfig({
+        graphRoot: "/tmp/g",
+        traverser: "jev",
+        jevModel: "jev-1.14",
+      });
+      try {
+        const parsed = JSON.parse(await fsp.readFile(jevCfg, "utf8"));
+        expect(parsed.mcpServers.spandrel.args).toContain("--jev");
+        expect(parsed.mcpServers.spandrel.args).toContain("--jev-model");
+        expect(parsed.mcpServers.spandrel.args).toContain("jev-1.14");
+        expect(parsed.mcpServers.spandrel.env).toEqual({ TYPESAFE_API_KEY: "ts_unit_test" });
+      } finally {
+        await fsp.rm(path.dirname(jevCfg), { recursive: true, force: true });
+      }
+    } finally {
+      if (prevKey === undefined) delete process.env.TYPESAFE_API_KEY;
+      else process.env.TYPESAFE_API_KEY = prevKey;
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -322,6 +355,29 @@ describe("writeMcpConfig", () => {
 // ---------------------------------------------------------------------------
 
 describe("processStreamEvent", () => {
+  it("records which nodes a tool result returned on the matching call", () => {
+    const log: ToolCallEvent[] = [];
+    const feed = (e: unknown) => processStreamEvent(e, log, () => {}, () => {});
+    const result = (id: string, text: string) =>
+      feed({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }] }] } });
+    feed({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "tool_use", id: "t1", name: "mcp__spandrel__collect_context", input: {} },
+          { type: "tool_use", id: "t2", name: "mcp__spandrel__get_content", input: {} },
+        ],
+      },
+    });
+    result("t2", "<persisted-output>\nOutput too large (63.2KB).");
+    result("t1", JSON.stringify({ nodes: [{ path: "/a" }, { path: "/b" }] }));
+
+    expect(log[0].result_node_paths).toEqual(["/a", "/b"]);
+    expect(log[0].result_truncated).toBeUndefined();
+    expect(log[1].result_node_paths).toBeUndefined();
+    expect(log[1].result_truncated).toBe(true);
+  });
+
   it("captures tool_use blocks from assistant messages", () => {
     const log: ToolCallEvent[] = [];
     let text = "";
@@ -385,6 +441,73 @@ describe("processStreamEvent", () => {
     expect(log.length).toBe(1);
     expect(log[0].tool).toBe("context");
   });
+
+  it("captures agy stream-json call_mcp_tool DONE events and result envelope", () => {
+    const log: ToolCallEvent[] = [];
+    let text = "";
+    let tokens = 0;
+    // ACTIVE event should not double-count
+    processStreamEvent(
+      {
+        event: "step_update",
+        step_update: {
+          state: "ACTIVE",
+          step_type: "tool",
+          tool_name: "call_mcp_tool",
+          tool_info: {
+            parameters: {
+              ServerName: "spandrel-bench_spandrel",
+              ToolName: "collect_context",
+              Arguments: { start: ["/clients"], goal: "lead?" },
+            },
+          },
+        },
+      },
+      log,
+      (t) => { text += t; },
+      (n) => { tokens += n; },
+    );
+    // DONE event records the call
+    processStreamEvent(
+      {
+        event: "step_update",
+        step_update: {
+          state: "DONE",
+          step_type: "tool",
+          tool_name: "call_mcp_tool",
+          tool_info: {
+            parameters: {
+              ServerName: "spandrel-bench_spandrel",
+              ToolName: "collect_context",
+              Arguments: { start: ["/clients"], goal: "lead?" },
+            },
+          },
+        },
+      },
+      log,
+      (t) => { text += t; },
+      (n) => { tokens += n; },
+    );
+    // Result envelope
+    processStreamEvent(
+      {
+        event: "result",
+        result: {
+          status: "SUCCESS",
+          response: '{"answer":"Jane Doe","reasoning":"via collect_context"}',
+          usage: { input_tokens: 1000, output_tokens: 40, cache_read_tokens: 500 },
+        },
+      },
+      log,
+      (t) => { text += t; },
+      (n) => { tokens += n; },
+    );
+    expect(log).toEqual([
+      { tool: "collect_context", args: { start: ["/clients"], goal: "lead?" } },
+    ]);
+    expect(text).toContain("Jane Doe");
+    expect(tokens).toBe(1540);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -400,6 +523,16 @@ describe("parseJudgeOutput", () => {
     const out = parseJudgeOutput(stdout);
     expect(out.score).toBe(8);
     expect(out.reason).toMatch(/citation/);
+  });
+
+  it("parses the agy --output-format json wrapper", () => {
+    const stdout = JSON.stringify({
+      status: "SUCCESS",
+      response: '{"score": 9, "reason": "Complete and grounded"}',
+    });
+    const out = parseJudgeOutput(stdout);
+    expect(out.score).toBe(9);
+    expect(out.reason).toMatch(/grounded/);
   });
 
   it("parses bare JSON when no wrapper present", () => {
@@ -439,6 +572,23 @@ describe("parseArgs", () => {
     const opts = parseArgs(["--task-set=/path/to/ts.json", "--verbose"]);
     expect(opts.taskSetPath).toBe("/path/to/ts.json");
     expect(opts.verbose).toBe(true);
+    expect(opts.traverser).toBe("standard");
+  });
+
+  it("parses --traverser, --runner, --model, and --jev-model and rejects unknown values", () => {
+    const opts = parseArgs([
+      "--task-set", "/a",
+      "--traverser", "jev",
+      "--runner", "agy",
+      "--model", "claude-sonnet-5-5-medium",
+      "--jev-model=jev-1.14",
+    ]);
+    expect(opts.traverser).toBe("jev");
+    expect(opts.runner).toBe("agy");
+    expect(opts.modelOverride).toBe("claude-sonnet-5-5-medium");
+    expect(opts.jevModel).toBe("jev-1.14");
+    expect(() => parseArgs(["--task-set", "/a", "--traverser", "bogus"])).toThrow(/Invalid --traverser/);
+    expect(() => parseArgs(["--task-set", "/a", "--runner", "bogus"])).toThrow(/Invalid --runner/);
   });
 });
 

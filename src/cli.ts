@@ -8,6 +8,7 @@ import { compile, addGitMetadata, getHistory } from "./compiler/compiler.js";
 import { runAuditPass } from "./compiler/audit-pass.js";
 import { buildManifest } from "./compiler/manifest.js";
 import { createMcpServer } from "./server/mcp.js";
+import { parseMcpArgs, resolveMcpDecisionProvider } from "./cli-mcp.js";
 import { watchTree } from "./compiler/watcher.js";
 import { loadAccessConfig } from "./access/config.js";
 import { AccessPolicy } from "./access/policy.js";
@@ -55,7 +56,7 @@ if (command === "--version" || command === "-v" || command === "version") {
     process.exit(1);
   });
 } else if (command === "mcp") {
-  mcp(parsePositional(args));
+  mcp(args.slice(1));
 } else if (command === "compile") {
   compileOnly(args.slice(1));
 } else if (command === "init") {
@@ -105,6 +106,8 @@ Flags:
   --provider <name>   (embed) local | openai | ollama (default local — no setup required)
   --model <name>      (embed) Override the embedding model name
   --yes               (embed) Skip the cost-confirmation prompt
+  --jev               (mcp) Enable collect_context. Sends graph content to the TypeSafe API; needs TYPESAFE_API_KEY
+  --jev-model <name>  (mcp) Override the Jev model name (default jev-latest); requires --jev
 `);
   process.exit(1);
 }
@@ -425,7 +428,8 @@ async function serveStatic(urlPath: string, bundleDir: string, res: ServerRespon
 }
 
 
-async function mcp(rootDir: string) {
+async function mcp(argv: string[]) {
+  const { rootDir, jev, jevModel } = parseMcpArgs(argv);
   console.error(`[spandrel] Compiling ${rootDir}...`);
   const store = await compile(rootDir);
   console.error(
@@ -449,7 +453,16 @@ async function mcp(rootDir: string) {
     ? { tier: "authenticated", id: identity }
     : { tier: "anonymous" };
 
-  const mcpServer = await createMcpServer({ store, policy, actor, rootDir, getHistory });
+  const decisionProvider = resolveMcpDecisionProvider({ jev, jevModel });
+
+  const mcpServer = await createMcpServer({
+    store,
+    policy,
+    actor,
+    rootDir,
+    getHistory,
+    decisionProvider,
+  });
   const transport = new StdioServerTransport();
   await mcpServer.connect(transport);
   console.error("[spandrel] MCP server running on stdio");

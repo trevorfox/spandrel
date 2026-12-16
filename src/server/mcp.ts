@@ -26,6 +26,9 @@ import { moveThing, deleteThingWithReferrers } from "./mutations.js";
 import { storeToGraph } from "../storage/store-to-graph.js";
 import { stripNulls } from "./strip-nulls.js";
 import type { HistoryEntry, SpandrelEdge } from "../compiler/types.js";
+import type { DecisionProvider } from "../traversal/decision-provider.js";
+import { collectContext, type ContextPack } from "../traversal/collect-context.js";
+import { fitPack } from "../traversal/fit-pack.js";
 
 export interface McpServerOptions {
   store: GraphStore;
@@ -36,11 +39,26 @@ export interface McpServerOptions {
   rootDir?: string;
   /** Optional git history accessor for the `get_history` tool. */
   getHistory?: (rootDir: string, nodePath: string) => Promise<HistoryEntry[]>;
+  /**
+   * Optional System One decision provider (e.g. Jev). When supplied, registers
+   * the `collect_context` tool alongside the standard read-only tools.
+   */
+  decisionProvider?: DecisionProvider;
 }
+
+/** Body budget that leaves room for edges and coverage under `MAX_PACK_CHARS`. */
+const MAX_MCP_PACK_TOKENS = 8_000;
 
 const ANONYMOUS_ACTOR: Actor = { tier: "anonymous" };
 
-export async function buildInstructions(graph?: GraphStore): Promise<string> {
+export interface BuildInstructionsOptions {
+  hasCollectContext?: boolean;
+}
+
+export async function buildInstructions(
+  graph?: GraphStore,
+  opts?: BuildInstructionsOptions,
+): Promise<string> {
   const root = graph ? await graph.getNode("/") : undefined;
   const name = root?.name ?? "Knowledge Graph";
   const description = root?.description ?? "";
@@ -62,11 +80,15 @@ export async function buildInstructions(graph?: GraphStore): Promise<string> {
     ? `\nCollections: ${collections.join(", ")}.`
     : "";
 
+  const collectContextLine = opts?.hasCollectContext
+    ? `\n- When you know where to start (e.g. a collection or entity path), prefer collect_context(start, goal) to assemble a grounded context pack in one call.`
+    : "";
+
   return `Spandrel is a structured knowledge graph: "${name}" — ${description}
 ${nodeCount} nodes, ${edgeCount} typed edges.${collectionsLine}
 
 How to use:
-- Start with context("/") to orient. Follow edges to discover content.
+- Start with context("/") to orient. Follow edges to discover content.${collectContextLine}
 - Use context() for traversal and relationship questions — answers live in edges, not keyword matches.
 - Use search() as a fallback when you don't know where to start. Search matches node names, descriptions, and bodies, plus link types and link descriptions — but it ranks keywords, it does not follow relationships.
 - For "who owns X" or "what connects to Y", use get_references() or context() — not search.
@@ -107,7 +129,11 @@ export interface RegisterReadOnlyToolsOptions {
 export async function createMcpServer(options: McpServerOptions): Promise<McpServer> {
   const server = new McpServer(
     { name: "spandrel", version: "0.1.0" },
-    { instructions: await buildInstructions(options.store) },
+    {
+      instructions: await buildInstructions(options.store, {
+        hasCollectContext: Boolean(options.decisionProvider),
+      }),
+    },
   );
 
   registerReadOnlyTools(server, options);
@@ -715,6 +741,69 @@ export function registerReadOnlyTools(
       return asTextResult([]);
     }
   );
+
+  if (options.decisionProvider) {
+    const decisionProvider = options.decisionProvider;
+    server.tool(
+      "collect_context",
+      "Walk the graph from one or more starting paths using a fast traversal model, reading descriptions and typed edges to return a grounded context pack in one shot. Use when you know where to start and want all relevant nodes plus connecting edges for a goal. edges includes typed links from opened nodes and runnerUps to nodes that were not opened, so check it before calling get_references. Non-zero edgesOmitted, inspectedOmitted, or frontierDropped means the pack is partial: do not conclude something is absent without checking. Check runnerUps or fall back to get_content, navigate, or search if anything looks missing.",
+      {
+        start: z
+          .array(z.string().min(1))
+          .min(1)
+          .describe("Starting node path(s), e.g. ['/clients/acme'] or ['/clients']"),
+        goal: z
+          .string()
+          .min(1)
+          .describe("What you need to know or accomplish from the graph"),
+        maxHops: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .optional()
+          .describe("Max traversal hops from start (default 3, max 6)"),
+        maxNodes: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .optional()
+          .describe("Max opened nodes in final pack (default 8, max 20)"),
+        maxTokens: z
+          .number()
+          .int()
+          .min(500)
+          .optional()
+          .describe("Approximate token budget for opened bodies (default and max 8000; larger values are capped so the result fits in one tool response)"),
+        includeNonNavigable: z
+          .boolean()
+          .optional()
+          .describe("Include non-navigable companion documents (default false)"),
+      },
+      async ({ start, goal, maxHops, maxNodes, maxTokens, includeNonNavigable }) => {
+        try {
+          const pack = await collectContext(ctx.store, ctx.policy, ctx.actor, decisionProvider, {
+            start,
+            goal,
+            maxHops,
+            maxNodes,
+            maxTokens: Math.min(maxTokens ?? MAX_MCP_PACK_TOKENS, MAX_MCP_PACK_TOKENS),
+            includeNonNavigable,
+          });
+          // Compact JSON: indentation would spend about a tenth of the limit.
+          const serialize = (p: ContextPack) => JSON.stringify(stripNulls(p));
+          return { content: [{ type: "text" as const, text: serialize(fitPack(pack, serialize)) }] };
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          return asTextResult({
+            error: message,
+            fallback: "Use context(), navigate(), get_content(), or search() directly.",
+          });
+        }
+      }
+    );
+  }
 }
 
 // --- Write tools ---------------------------------------------------------

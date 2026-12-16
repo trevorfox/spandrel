@@ -21,6 +21,7 @@ A framework for compiling markdown into a navigable, queryable, governable knowl
 
 - **Compiler** — markdown tree → typed graph. Every node has a name, description, and links; every link has a type and per-edge description.
 - **MCP + REST server** — exposes the graph through `context`, `get_node`, `navigate`, `get_references`, `get_graph`. Same data, two surfaces, one access contract.
+- **Guided traversal (optional)** — `collect_context` walks several hops in one call and returns the relevant nodes together. Off by default: `spandrel mcp --jev` enables it and sends graph content to the [TypeSafe](https://docs.typesafe.ai) API. See [docs/architecture/guided-traversal.md](docs/architecture/guided-traversal.md).
 - **Access policy** — `_access/config.yaml` defines roles and per-path read/write/admin; enforced at the wire.
 - **Audit** — `spandrel audit` flags low-signal content (weak descriptions, stub markers, thin bodies); `--semantic` surfaces missing links between concepts that read like neighbors but aren't connected.
 - **Task-fidelity harness** — measures whether structural changes to your graph actually make agents better at real tasks.
