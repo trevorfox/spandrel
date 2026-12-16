@@ -118,25 +118,30 @@ export async function stripPrivateNodes(
     const projected = policy.shapeNode(node, level);
     if (!projected) continue;
 
-    // filterNodeFields returns a Partial<SpandrelNode>. Shape the result back
-    // into a full SpandrelNode so the wire format stays consistent — fields
-    // the actor cannot see come through as empty/default values rather than
-    // undefined. The SPA treats missing descriptions or content as "nothing
-    // to show" and renders accordingly.
-    const wireNode: SpandrelNode = {
-      path: node.path,
-      name: projected.name ?? node.name,
-      description: projected.description ?? "",
-      nodeType: projected.nodeType ?? node.nodeType,
-      depth: projected.depth ?? node.depth,
-      parent: projected.parent ?? node.parent,
-      children: projected.children ?? [],
-      content: projected.content ?? "",
-      frontmatter: projected.frontmatter ?? {},
-      created: projected.created ?? null,
-      updated: projected.updated ?? null,
-      author: projected.author ?? null,
-    };
+    // shapeNode returns a Partial<SpandrelNode>. Nothing the policy withheld
+    // is filled back in from the raw node:
+    //  - at `exists` the wire node is exactly `{ path, name }` (matching REST
+    //    and MCP); the bundle writers and prerender tolerate the missing
+    //    fields, and JSON serialization carries only these two keys.
+    //  - at higher levels, withheld fields come through as empty defaults
+    //    ("" / [] / {} / null) — never as the raw node's values. The SPA
+    //    treats missing descriptions or content as "nothing to show".
+    const wireNode: SpandrelNode = accessLevelAtLeast(level, "description")
+      ? {
+          path: node.path,
+          name: projected.name ?? "",
+          description: projected.description ?? "",
+          nodeType: projected.nodeType ?? "leaf",
+          depth: projected.depth ?? 0,
+          parent: projected.parent ?? null,
+          children: projected.children ?? [],
+          content: projected.content ?? "",
+          frontmatter: projected.frontmatter ?? {},
+          created: projected.created ?? null,
+          updated: projected.updated ?? null,
+          author: projected.author ?? null,
+        }
+      : ({ path: node.path, name: projected.name ?? "" } as SpandrelNode);
 
     await filtered.setNode(wireNode);
     visiblePaths.add(node.path);
@@ -145,7 +150,7 @@ export async function stripPrivateNodes(
   // Drop any children references that point at invisible nodes — preserves
   // the tree view for the SPA without leaking the existence of gated nodes.
   for (const node of await filtered.getAllNodes()) {
-    if (node.children.length > 0) {
+    if (node.children && node.children.length > 0) {
       node.children = node.children.filter((p) => visiblePaths.has(p));
     }
   }
