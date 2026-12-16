@@ -2,7 +2,7 @@
 
 Measures whether an MCP-consuming Claude Code agent can do real tasks against a Spandrel graph. This is **Layer 5** in the quality stack (the only test that directly measures the system's purpose: producing additive, salient context packs). See `specs/2026-05-11-task-fidelity-harness.md` for the rationale; see `specs/2026-05-11-quality-roadmap.md` for how it fits the broader test layers.
 
-The harness is Claude-Code-only — it shells out to `claude -p` with a Spandrel MCP server attached. No Anthropic SDK dependency.
+The harness shells out to an agent CLI with a Spandrel MCP server attached: `claude -p` by default, or Antigravity's `agy -p` with `--runner agy`. No model SDK dependency.
 
 ## What's here
 
@@ -45,7 +45,13 @@ Flags:
 - `--task-set <path>` — required. Path to a task-set JSON file.
 - `--graph <root>` — override the task set's `graph_root`.
 - `--report <out>` — where to write the JSON report. Defaults to `test/fidelity-report.json`.
+- `--runner claude|agy` — which agent CLI runs the tasks and the judge. Defaults to `claude`.
+- `--model <name>` / `--judge-model <name>` — override the task set's models.
+- `--traverser standard|jev` — `jev` enables `collect_context` in the MCP server under test. Requires `TYPESAFE_API_KEY` and sends graph content to the TypeSafe API. Defaults to `standard`.
+- `--jev-model <name>` — override the Jev model.
 - `--verbose` — pipe subprocess stderr to this process's stderr.
+
+To compare the two modes, run the same task set twice, changing only `--traverser`, and write each to its own `--report`.
 
 The harness writes one JSON report and emits a one-line summary on stderr.
 
@@ -131,4 +137,10 @@ Judge results are cached in `test/fidelity/cache/<task_id>/<response_hash>_<sign
 
 ## Known caveats
 
-**Call-count caveat.** The `calls_made` metric currently includes Claude Code's internal `ToolSearch` calls in addition to the `mcp__spandrel__*` graph-traversal calls. If your `max_calls` budget is tight, this may inflate the count. The harness doesn't filter `ToolSearch` today — pending observation on a real EA-OS task set before deciding whether filtering is worth the complexity. See the `TODO(ToolSearch filtering)` note in `score.ts`.
+**Call-count caveat.** The `claude` runner passes `--tools ""`, so the agent has only the graph's MCP tools: no shell, no file access, and no `ToolSearch` calls in the count. Reports from before 2026-12-11 included both and are not comparable.
+
+**Truncated results.** Claude Code replaces a tool result over about 50,000 characters with a short preview. Those calls carry `result_truncated: true` in `calls_log`; the agent never saw the full result.
+
+**Score caveat.** `task_score` is the judge's signal score multiplied by call efficiency. When you compare modes, read `soft_signal_score` for answer quality and `calls_made` for cost separately; a higher `task_score` can come entirely from fewer calls.
+
+**Token caveat.** `tokens_used` adds per-message usage to the final result's usage and includes cached input, so it overstates real consumption. Don't quote it as cost.

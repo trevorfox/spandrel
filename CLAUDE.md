@@ -13,6 +13,7 @@ A spec with a reference implementation. Spandrel turns markdown file trees into 
   - `src/access/` — `AccessPolicy` class, types, config loader, conformance suite
   - `src/rest/` — REST wire surface (router, handlers, HAL shape, actor extraction)
   - `src/server/` — MCP server + filesystem writer
+  - `src/traversal/` — opt-in guided traversal (`collect_context`): decision provider + walk engine
   - `src/graph-ops.ts` — pure graph helpers (search, navigate, references, pagination)
   - `src/cli.ts` — entry point
 - `test/` — conformance tests (verify the spec, not the implementation)

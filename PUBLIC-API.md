@@ -117,6 +117,37 @@ import {
 import type {
   McpServerOptions,
   RegisterReadOnlyToolsOptions,
+  BuildInstructionsOptions,
+} from "spandrel";
+```
+
+### Guided context traversal (System One / Jev)
+
+Opt-in, off by default. Assembles a context pack in one call. `createMcpServer` and `registerReadOnlyTools` register the `collect_context` MCP tool only when `decisionProvider` is supplied; `spandrel mcp` supplies one only when run with `--jev`. The bundled Jev provider sends graph content to the TypeSafe API — see [`docs/architecture/guided-traversal`](./docs/architecture/guided-traversal.md). Implement `DecisionProvider` to use a different backend.
+
+```ts
+import {
+  collectContext,
+  createJevProvider,
+  DecisionProviderError,
+  JEV_DEFAULT_MODEL,
+  JEV_DEFAULT_ENDPOINT,
+} from "spandrel";
+
+import type {
+  DecisionProvider,
+  DecisionQuestion,
+  DecisionAnswer,
+  DecisionRequest,
+  DecisionResponse,
+  JevProviderOptions,
+  CollectContextOptions,
+  ContextPack,
+  PackedNode,
+  PackedEdge,
+  FrontierSummary,
+  CoverageEntry,
+  StoppedReason,
 } from "spandrel";
 ```
 
@@ -177,7 +208,7 @@ The `spandrel` binary's subcommand surface is part of the stable public API — 
 - **`spandrel init-mcp [root-dir]`** — emit MCP client config JSON.
 - **`spandrel compile [root-dir] [--manifest [path]]`** — compile and validate; print nodes and every warning. `--manifest` writes a JSON build manifest (default path `spandrel-manifest.json`).
 - **`spandrel dev [root-dir]`** — compile, watch, serve REST + viewer + per-node `.md` / `.json` routes on `PORT` (default `4000`).
-- **`spandrel mcp [root-dir]`** — compile, watch, serve the MCP server over stdio.
+- **`spandrel mcp [root-dir] [--jev] [--jev-model <name>]`** — compile, watch, serve the MCP server over stdio. `--jev` registers `collect_context` using `TYPESAFE_API_KEY`; without a key it warns and serves the standard tools. A key alone does not enable it. The model resolves from `--jev-model`, then `SPANDREL_JEV_MODEL`, then `jev-latest`.
 - **`spandrel publish [root-dir] [--out <dir>] [--base <href>] [--static] [--site-url <url>] [--noindex] [--no-strip-private]`** — emit a static bundle for hosting.
 - **`spandrel mv <from> <to> [root-dir] [--dry-run] [--yes]`** — rename or move a node, cascading frontmatter-link rewrites across every referrer. Previews to stderr; requires `--yes` to mutate.
 - **`spandrel rm <path> [root-dir] [--cascade] [--dry-run] [--yes]`** — delete a node. Refuses by default when inbound declared-link referrers exist; `--cascade` strips dead link entries first. Previews to stderr; requires `--yes` to mutate.
@@ -198,6 +229,7 @@ Anything not listed above is internal. In particular:
 - Anything under `spandrel/server/` other than the top-level MCP exports — protocol-layer wiring is implementation detail.
 - Anything under `spandrel/rest/` other than `nodeHref` (sub-path) and the top-level `createRestRouter` / `actorFromRequest` / `shapeNodeAsJson` exports.
 - Anything under `spandrel/access/` other than the top-level access exports.
+- Anything under `spandrel/traversal/` other than the top-level guided-traversal exports — thresholds, prompts, and walk internals will change during calibration.
 - Conformance test runners — must be imported from explicit `spandrel/storage/conformance.js` and `spandrel/access/conformance.js` paths in test files only.
 
 If you need a helper that isn't on this list, file an issue describing the use case rather than depending on an internal path. The right answer is usually to promote the helper to the public surface.

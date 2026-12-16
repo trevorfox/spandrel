@@ -672,3 +672,95 @@ describe("MCP — buildInstructions", () => {
     expect(owns.linkTypeDescription).toBeUndefined();  // type-level prose is gone
   });
 });
+
+describe("MCP — collect_context (opt-in decisionProvider)", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = createTempDir();
+    writeIndex(root, { name: "Root", description: "Root graph" }, "Welcome.");
+    writeIndex(path.join(root, "clients"), { name: "Clients", description: "All clients" }, "Clients.");
+    writeIndex(
+      path.join(root, "clients", "acme"),
+      {
+        name: "Acme Corp",
+        description: "Key client",
+        links: [{ to: "/people/jane", type: "led-by" }],
+      },
+      "Acme body.",
+    );
+    writeIndex(path.join(root, "people"), { name: "People", description: "Team" }, "Team.");
+    writeIndex(path.join(root, "people", "jane"), { name: "Jane Doe", description: "Account lead" }, "Jane body.");
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("registers collect_context and adds instruction hint when decisionProvider is supplied", async () => {
+    const store = await compile(root);
+    const mockProvider = {
+      model: "mock-jev",
+      async decide(req: { state: unknown; questions: Record<string, { type: "noul" | "score" }> }) {
+        const answers: Record<string, { type: "noul"; probability: number }> = {};
+        for (const key of Object.keys(req.questions)) {
+          answers[key] = { type: "noul", probability: key === "__done" ? 0.95 : 0.9 };
+        }
+        return { answers, latencyMs: 1 };
+      },
+    };
+
+    const mcpServer = await createMcpServer({
+      store,
+      policy: adminPolicy,
+      rootDir: root,
+      decisionProvider: mockProvider,
+    });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "test-jev-client", version: "1.0.0" });
+    await Promise.all([c.connect(ct), mcpServer.connect(st)]);
+
+    const tools = await c.listTools();
+    expect(tools.tools.map((t) => t.name)).toContain("collect_context");
+    expect(c.getInstructions()).toContain("collect_context");
+
+    const res = await c.callTool({
+      name: "collect_context",
+      arguments: { start: ["/clients/acme"], goal: "Who leads Acme?" },
+    });
+    const text = (res.content as Array<{ type: string; text: string }>)[0].text;
+    const pack = JSON.parse(text);
+    expect(pack.nodes.some((n: { path: string }) => n.path === "/clients/acme")).toBe(true);
+    expect(pack.nodes.some((n: { path: string }) => n.path === "/people/jane")).toBe(true);
+    // Hygiene: stripNulls drops null linkDescription on edges.
+    expect(text).not.toContain(": null");
+  });
+
+  it("returns graceful fallback payload when decisionProvider throws", async () => {
+    const store = await compile(root);
+    const failingProvider = {
+      model: "mock-jev",
+      async decide() {
+        throw new Error("Jev API error: HTTP 503");
+      },
+    };
+
+    const mcpServer = await createMcpServer({
+      store,
+      policy: adminPolicy,
+      decisionProvider: failingProvider,
+    });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "test-jev-fail", version: "1.0.0" });
+    await Promise.all([c.connect(ct), mcpServer.connect(st)]);
+
+    const res = await c.callTool({
+      name: "collect_context",
+      arguments: { start: ["/clients/acme"], goal: "Who leads Acme?" },
+    });
+    const text = (res.content as Array<{ type: string; text: string }>)[0].text;
+    const data = JSON.parse(text);
+    expect(data.error).toContain("HTTP 503");
+    expect(data.fallback).toContain("navigate()");
+  });
+});

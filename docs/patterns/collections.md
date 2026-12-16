@@ -59,6 +59,15 @@ clients/
     └── index.md
 ```
 
+## Keep the index lean
+
+A collection's `index.md` is read on the way to its members, so its body competes with theirs for the agent's context. Describe the space and how its members differ, then put the detail in the members.
+
+**Good:** a few paragraphs on what the collection covers, with each topic in its own child.
+**Bad:** a 3,000-token `/positioning/index.md` that holds every argument, next to thin children.
+
+When one node gathers dozens of direct children or links, group them into sub-collections with a real theme. `/clients/acme/incidents/` gives a reader one choice to make where twenty sibling incidents give twenty. Group by meaning, not to hit a number.
+
 ## Guidelines
 
 - **3-7 top-level collections** is the sweet spot. Fewer means overloaded categories. More means the root is hard to navigate.

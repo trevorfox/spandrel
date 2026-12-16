@@ -38,6 +38,14 @@ Slimmer MCP link entries. Link lists were 33–70% of `context()` output on real
 ### Added
 
 - **`resolveSearch` gains an optional `access` argument** (`{ policy, actor }`, exported type `SearchAccess`). Existing three-argument calls behave as before (ungated); wire-facing callers must pass it.
+- **Guided traversal (opt-in, experimental): the `collect_context` MCP tool.** The agent passes `start` paths and a `goal`; a decision model walks names, descriptions, and typed edges, and one call returns the relevant nodes, their connecting edges, runner-ups, and a record of what was inspected. **Off by default.** Enable it with `spandrel mcp --jev` and a `TYPESAFE_API_KEY`. Enabling it sends goals, node metadata, edge descriptions, and some node bodies to the TypeSafe API; a key alone never turns it on. The access policy filters candidates before anything is sent. See `docs/architecture/guided-traversal.md`.
+- **Library exports for guided traversal:** `collectContext`, `createJevProvider`, `DecisionProviderError`, `JEV_DEFAULT_MODEL`, `JEV_DEFAULT_ENDPOINT`, and the `DecisionProvider` / `ContextPack` type families. `McpServerOptions` gains an optional `decisionProvider`, and `buildInstructions` takes an optional second argument.
+- **Task-fidelity harness: A/B runs.** `--traverser standard|jev`, `--runner claude|agy`, `--model`, `--judge-model`, `--jev-model`, `--cli <path>` (serve from a frozen build), and repeatable `--server-arg` (extra `spandrel mcp` flags). Reports now record which nodes each tool call returned and flag results the client cut off.
+
+### Changed (harness and docs)
+
+- **Task-fidelity harness: the `claude` runner exposes only the graph's MCP tools.** The agent previously kept shell and file access, so it could read the source files. Call counts are not comparable with earlier reports.
+- **Docs:** authoring guidance on descriptions that name what the body holds, lean collection indexes, bounded fan-out, and domain-verb link types.
 
 ## [0.13.0] — 2026-05-26
 

@@ -206,7 +206,7 @@ The graph is live. Brief pointers — no pressure to do everything at once:
 - **Bring in more data:** Add sources over time. The graph grows incrementally.
 - **Graph health:** Run `spandrel compile .` to check. Use the `validate` MCP tool for details.
 - **Access control:** When ready, create `_access/config.yaml` with roles and policies.
-- **MCP for agents:** Run `spandrel mcp /path/to/knowledge-repo` to serve the graph to any MCP-compatible agent.
+- **MCP for agents:** Run `spandrel mcp /path/to/knowledge-repo` to serve the graph to any MCP-compatible agent. Adding `--jev` enables one-call traversal through a third-party model; read [what it sends](docs/architecture/guided-traversal.md) before turning it on.
 - **Feedback:** If you haven't shared feedback yet, now's a good time — say "send feedback" and tell me what worked and what didn't. See [docs/onboarding/hooks.md](docs/onboarding/hooks.md).
 
 **Agent instruction:** Keep this brief. The user just built something. Let them explore it.

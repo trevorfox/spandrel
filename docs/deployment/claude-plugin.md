@@ -134,6 +134,8 @@ Create `.mcp.json` at the repo root:
 
 `${CLAUDE_PLUGIN_ROOT}` resolves to the plugin's cache directory at runtime. `npx -y spandrel mcp` downloads and caches the Spandrel CLI on first run (~30 sec), so recipients don't need a global install.
 
+To offer one-call [guided traversal](/architecture/guided-traversal), append `"--jev"` to `args`. Each recipient needs their own `TYPESAFE_API_KEY` in the environment; without one, the server warns and serves the standard tools. Say so in your README: enabling it sends graph content to the TypeSafe API.
+
 ### 4. Make it a one-plugin marketplace
 
 Add `.claude-plugin/marketplace.json` so recipients can `/plugin marketplace add <your-repo>`:

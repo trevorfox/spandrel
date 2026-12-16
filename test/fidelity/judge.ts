@@ -62,31 +62,70 @@ export class ClaudeJudge implements Judge {
       "--strict-mcp-config",
       "--mcp-config", '{"mcpServers": {}}',
     ];
-    const { stdout } = await runClaude(this.claudeBin, args, this.timeoutMs, this.verbose);
+    const { stdout } = await runSubprocess(this.claudeBin, args, this.timeoutMs, this.verbose);
+    return parseJudgeOutput(stdout);
+  }
+}
+
+export interface AgyJudgeOptions {
+  /** Path to the `agy` binary. Defaults to `"agy"` (resolved via PATH). */
+  agyBin?: string;
+  /** Subprocess timeout per judge call, ms. Defaults to 90s. */
+  timeoutMs?: number;
+  /** When true, emit subprocess stderr to the parent process. Defaults to false. */
+  verbose?: boolean;
+}
+
+export class AgyJudge implements Judge {
+  private readonly agyBin: string;
+  private readonly timeoutMs: number;
+  private readonly verbose: boolean;
+
+  constructor(opts: AgyJudgeOptions = {}) {
+    this.agyBin = opts.agyBin ?? "agy";
+    this.timeoutMs = opts.timeoutMs ?? 90_000;
+    this.verbose = opts.verbose ?? false;
+  }
+
+  async score(input: {
+    question: string;
+    response: string;
+    signal: string;
+    model: string;
+  }): Promise<{ score: number; reason: string }> {
+    const prompt = JUDGE_PROMPT_TEMPLATE(input.question, input.response, input.signal);
+    const args = [
+      "-p", prompt,
+      "--model", input.model,
+      "--output-format", "json",
+      "--disable-slash-commands",
+    ];
+    const { stdout } = await runSubprocess(this.agyBin, args, this.timeoutMs, this.verbose);
     return parseJudgeOutput(stdout);
   }
 }
 
 /**
- * Parse the JSON output from `claude -p --output-format json`.
+ * Parse the JSON output from `claude -p --output-format json` or
+ * `agy -p --output-format json`.
  *
- * Claude Code's `--output-format json` returns a wrapper like
- *   { "type": "result", "result": "...", ... }
- * where `result` is the model's response text. We pull that and then look
- * for a JSON object inside it.
- *
- * Defensive: model may wrap in ```json fences or trail prose; we extract the
- * first balanced `{...}`. On any parse failure, return score=0 with the
- * raw output as the reason — score.ts treats this as a soft failure.
+ * Claude Code returns `{ "type": "result", "result": "..." }`;
+ * `agy` returns `{ "status": "SUCCESS", "response": "..." }`.
+ * We unwrap either field and then extract the first balanced `{...}`.
+ * On any parse failure, return score=0 with the raw output as the reason.
  */
 export function parseJudgeOutput(stdout: string): { score: number; reason: string } {
   let modelText = stdout.trim();
 
-  // First, try to unwrap claude's `--output-format json` envelope.
+  // First, try to unwrap claude's (`result`) or agy's (`response`) JSON envelope.
   try {
     const wrapper = JSON.parse(modelText);
-    if (wrapper && typeof wrapper === "object" && typeof wrapper.result === "string") {
-      modelText = wrapper.result.trim();
+    if (wrapper && typeof wrapper === "object") {
+      if (typeof wrapper.result === "string") {
+        modelText = wrapper.result.trim();
+      } else if (typeof wrapper.response === "string") {
+        modelText = wrapper.response.trim();
+      }
     }
   } catch {
     // Not the wrapper format — fall through and try to parse modelText itself.
@@ -116,10 +155,10 @@ export function parseJudgeOutput(stdout: string): { score: number; reason: strin
 }
 
 /**
- * Spawn `claude` with the given args; capture stdout. Times out after
- * `timeoutMs`. Throws if exit code is non-zero.
+ * Spawn a judge CLI binary (`claude` or `agy`) with the given args and capture
+ * stdout. Times out after `timeoutMs`. Throws if exit code is non-zero.
  */
-function runClaude(
+function runSubprocess(
   bin: string,
   args: string[],
   timeoutMs: number,
@@ -131,7 +170,7 @@ function runClaude(
     let stderr = "";
     const timer = setTimeout(() => {
       child.kill("SIGTERM");
-      reject(new Error(`claude subprocess timed out after ${timeoutMs}ms`));
+      reject(new Error(`${bin} subprocess timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
     child.stdout?.on("data", (chunk) => {
@@ -149,7 +188,7 @@ function runClaude(
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(new Error(`claude exited with code ${code}: ${stderr.slice(0, 500)}`));
+        reject(new Error(`${bin} exited with code ${code}: ${stderr.slice(0, 500)}`));
         return;
       }
       resolve({ stdout, stderr });

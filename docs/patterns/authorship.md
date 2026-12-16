@@ -46,6 +46,7 @@ A description **summarizes** the Thing in one line. The reader uses it to decide
 
 - **Convey substance, not topic.** Tell the reader what the Thing claims or contains, not what it's about.
 - **One line ideally.** Two if the Thing is dense.
+- **Name the facts the body holds.** A reader choosing from descriptions cannot see a fact that only the body mentions. This applies to agents walking by hand, and more so to [guided traversal](/architecture/guided-traversal), which picks nodes before reading any body. When a body changes, check that its description still covers it.
 
 **Substantive facts beat category labels:**
 **Good:** *Enterprise SaaS client, onboarded Q2 2025, $2.4M ARR, primary account lead is Jane*

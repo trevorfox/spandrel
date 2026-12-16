@@ -26,6 +26,8 @@ export interface ToolCallEvent {
   args: Record<string, unknown>;
   /** Optional: number of result paths returned (parsed from the result). */
   result_node_paths?: string[];
+  /** True when the client cut the result off, so the model saw only a preview. */
+  result_truncated?: boolean;
 }
 
 export interface JudgeNote {

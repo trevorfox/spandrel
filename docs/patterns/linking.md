@@ -45,6 +45,8 @@ Link types are arbitrary strings. Use whatever describes the relationship. Commo
 
 The compiler doesn't enforce or validate link types. They're metadata for consumers.
 
+Prefer a verb from the domain when one fits. `countered-by`, `available-on`, and `derived-from` tell a reader whether to follow the edge before they open the target. `relates-to` leaves that to the description alone. Keep the set small and reuse it.
+
 ### Declaring a typed vocabulary with `_links/config.yaml`
 
 `_links/config.yaml` is opt-in scaffolding for **graph-local vocabulary** — relationship classes whose meaning isn't self-evident from the type name and which recur often enough across the graph that a shared definition is worth maintaining. It is the same role `_access/config.yaml` plays for access policy: a system-level config under an underscore-prefixed system directory.
