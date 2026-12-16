@@ -48,9 +48,14 @@ export function parseDevArgs(argv: string[]): DevArgs {
   return { rootDir: rootDir ?? process.cwd(), host };
 }
 
+/** Strip the URL-style brackets from an IPv6 literal (`[::1]` → `::1`). */
+export function normalizeHost(host: string): string {
+  return host.trim().replace(/^\[(.*)\]$/, "$1");
+}
+
 /** True for addresses that only accept connections from the local machine. */
 export function isLoopbackHost(host: string): boolean {
-  const h = host.trim().toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  const h = normalizeHost(host).toLowerCase();
   if (h === "localhost" || h === "::1") return true;
   return /^127(\.\d{1,3}){3}$/.test(h);
 }
@@ -64,21 +69,34 @@ export interface ListenDevOptions {
 
 /**
  * Bind the dev server to `host:port`, warning when the address is not
- * loopback. Resolves with the bound address once listening.
+ * loopback. Resolves with the bound address (brackets stripped) once
+ * listening; rejects with a readable message when the bind fails (address
+ * in use, address not on this machine, permission denied).
  */
 export function listenDevServer(
   server: Server,
   opts: ListenDevOptions
 ): Promise<{ host: string; port: number }> {
   const warn = opts.warn ?? ((m: string) => console.warn(m));
+  const host = normalizeHost(opts.host);
   return new Promise((resolve, reject) => {
-    const onError = (err: Error) => reject(err);
+    const onError = (err: NodeJS.ErrnoException) => {
+      const reason =
+        err.code === "EADDRINUSE"
+          ? `port ${opts.port} is already in use (set PORT to choose another)`
+          : err.code === "EADDRNOTAVAIL"
+            ? "that address is not available on this machine"
+            : err.code === "EACCES"
+              ? "permission denied"
+              : err.message;
+      reject(new Error(`Could not start the dev server on ${host}:${opts.port}: ${reason}`));
+    };
     server.once("error", onError);
-    server.listen(opts.port, opts.host, () => {
+    server.listen(opts.port, host, () => {
       server.off("error", onError);
-      if (!isLoopbackHost(opts.host)) {
+      if (!isLoopbackHost(host)) {
         warn(
-          `[spandrel] WARNING: dev server is listening on ${opts.host}, not loopback. ` +
+          `[spandrel] WARNING: dev server is listening on ${host}, not loopback. ` +
             `The raw routes /graph.json, /<path>.md, and /<path>.json are ungated — ` +
             `they serve every node, body, and description regardless of _access/config.yaml. ` +
             `Only the REST routes apply the access policy. Use the default (127.0.0.1) ` +
@@ -86,7 +104,7 @@ export function listenDevServer(
         );
       }
       const addr = server.address() as AddressInfo;
-      resolve({ host: opts.host, port: addr.port });
+      resolve({ host, port: addr.port });
     });
   });
 }

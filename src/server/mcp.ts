@@ -25,7 +25,7 @@ import { recompileNode } from "../compiler/compiler.js";
 import { moveThing, deleteThingWithReferrers } from "./mutations.js";
 import { storeToGraph } from "../storage/store-to-graph.js";
 import { stripNulls } from "./strip-nulls.js";
-import type { HistoryEntry } from "../compiler/types.js";
+import type { HistoryEntry, SpandrelEdge } from "../compiler/types.js";
 
 export interface McpServerOptions {
   store: GraphStore;
@@ -177,7 +177,9 @@ const INCOMING_LINK_CAP = 20;
 type LinkDirection = "outgoing" | "incoming";
 
 interface LinkRuleOptions {
-  /** The actor's level on the node whose links are being listed. */
+  /** The node whose links are being listed. */
+  nodePath: string;
+  /** The actor's level on that node. */
   nodeLevel: AccessLevel;
   /**
    * Whether outgoing `mentions` may be listed at all. False when the
@@ -209,17 +211,26 @@ async function applyLinkRules<T>(
   opts: LinkRuleOptions
 ): Promise<Array<{ item: T; level: AccessLevel }>> {
   const levels = await levelsFor(ctx, items.map((i) => key(i).path));
-  const nodeCanReadBody = accessLevelAtLeast(opts.nodeLevel, "content");
 
   const visible: Array<{ item: T; level: AccessLevel }> = [];
   for (const item of items) {
     const { path: p, linkType, direction } = key(item);
     const level = levels.get(p) ?? "none";
-    if (!accessLevelAtLeast(level, "exists")) continue;
-    if (linkType === MENTIONS) {
-      if (direction === "outgoing" && !(opts.outgoingMentions && nodeCanReadBody)) continue;
-      if (direction === "incoming" && !accessLevelAtLeast(level, "content")) continue;
-    }
+    // Access: the policy's edge rule (endpoint visibility, and for the
+    // reference policy the body-derived mentions rule). Routing through
+    // shapeEdge lets a stricter custom policy apply here as on REST.
+    const edge: SpandrelEdge =
+      direction === "outgoing"
+        ? { from: opts.nodePath, to: p, type: "link", linkType: linkType ?? undefined }
+        : { from: p, to: opts.nodePath, type: "link", linkType: linkType ?? undefined };
+    const shaped =
+      direction === "outgoing"
+        ? ctx.policy.shapeEdge(edge, opts.nodeLevel, level)
+        : ctx.policy.shapeEdge(edge, level, opts.nodeLevel);
+    if (!shaped) continue;
+    // Presentation: outgoing mentions are omitted when the body is in the
+    // same response.
+    if (linkType === MENTIONS && direction === "outgoing" && !opts.outgoingMentions) continue;
     visible.push({ item, level });
   }
   if (!opts.dedupe) return visible;
@@ -346,6 +357,10 @@ export function registerReadOnlyTools(
 
       const level = ctx.policy.resolveLevel(ctx.actor, nodePath, node.frontmatter);
       if (level === "none") return asTextResult(null);
+      // `exists` reveals path + name only (AccessPolicy.shapeNode).
+      if (!accessLevelAtLeast(level, "description")) {
+        return asTextResult({ path: node.path, name: node.name });
+      }
 
       const wantContent = !!includeContent && accessLevelAtLeast(level, "content");
       const result = await resolveNode(ctx.store, nodePath, depth, wantContent);
@@ -364,6 +379,7 @@ export function registerReadOnlyTools(
       });
       result.links = (
         await applyLinkRules(ctx, result.links, linkKey("outgoing"), {
+          nodePath,
           nodeLevel: level,
           outgoingMentions: !wantContent,
           dedupe: true,
@@ -372,7 +388,8 @@ export function registerReadOnlyTools(
       const incoming = capIncoming(
         (
           await applyLinkRules(ctx, result.referencedBy, linkKey("incoming"), {
-            nodeLevel: level,
+            nodePath,
+          nodeLevel: level,
             outgoingMentions: false,
             dedupe: true,
           })
@@ -445,6 +462,10 @@ export function registerReadOnlyTools(
 
       const level = ctx.policy.resolveLevel(ctx.actor, nodePath, node.frontmatter);
       if (level === "none") return asTextResult(null);
+      // `exists` reveals path + name only (AccessPolicy.shapeNode).
+      if (!accessLevelAtLeast(level, "description")) {
+        return asTextResult({ path: node.path, name: node.name });
+      }
 
       const result = await resolveContext(ctx.store, nodePath, {
         includeNonNavigable: includeNonNavigable ?? false,
@@ -464,6 +485,7 @@ export function registerReadOnlyTools(
       // actor entirely), so outgoing mentions are never listed here.
       const outgoing = (
         await applyLinkRules(ctx, result.outgoing, refKey, {
+          nodePath,
           nodeLevel: level,
           outgoingMentions: false,
           dedupe: true,
@@ -472,7 +494,8 @@ export function registerReadOnlyTools(
       const incoming = capIncoming(
         (
           await applyLinkRules(ctx, result.incoming, refKey, {
-            nodeLevel: level,
+            nodePath,
+          nodeLevel: level,
             outgoingMentions: false,
             dedupe: true,
           })
@@ -523,7 +546,7 @@ export function registerReadOnlyTools(
         ctx,
         refs,
         (r) => ({ path: r.path, linkType: r.linkType, direction: r.direction }),
-        { nodeLevel: level, outgoingMentions: true, dedupe: false }
+        { nodePath, nodeLevel: level, outgoingMentions: true, dedupe: false }
       );
       // Far endpoints the actor sees only at `exists` keep path + name but
       // not their description (matches REST's NodeReference shaping).
@@ -571,16 +594,27 @@ export function registerReadOnlyTools(
       // this node, an incoming one ≥ content on its source. Filter edges
       // before resolveNavigate de-duplicates neighbours so a hidden
       // mention never shadows a visible declared link.
+      // Gate edges through the policy's shapeEdge before resolveNavigate
+      // de-duplicates neighbours, so a hidden edge never shadows a visible
+      // one to the same neighbour. Keyword matching may only use a
+      // neighbour's description when the actor can read it.
       const inEdges = await ctx.store.getEdges({ to: nodePath, type: "link" });
-      const sourceLevels = await levelsFor(ctx, inEdges.map((e) => e.from));
-      const nodeCanReadBody = accessLevelAtLeast(level, "content");
+      const outEdges = await ctx.store.getEdges({ from: nodePath, type: "link" });
+      const nearLevels = await levelsFor(ctx, [
+        ...(node?.children ?? []),
+        ...inEdges.map((e) => e.from),
+        ...outEdges.map((e) => e.to),
+      ]);
+      const levelOf = (p: string): AccessLevel => (p === nodePath ? level : nearLevels.get(p) ?? "none");
       const result = await resolveNavigate(ctx.store, nodePath, keyword, edgeType, {
         includeNonNavigable: includeNonNavigable ?? false,
-        edgeFilter: (edge, relation) => {
-          if (edge.linkType !== MENTIONS) return true;
-          if (relation === "outgoing") return nodeCanReadBody;
-          return accessLevelAtLeast(sourceLevels.get(edge.from) ?? "none", "content");
-        },
+        edgeFilter: (edge) =>
+          ctx.policy.shapeEdge(
+            { ...edge, type: "link" } as SpandrelEdge,
+            levelOf(edge.from),
+            levelOf(edge.to)
+          ) !== null,
+        canMatchDescription: (p) => accessLevelAtLeast(levelOf(p), "description"),
       });
       if (!result) return asTextResult(null);
 
@@ -642,19 +676,24 @@ export function registerReadOnlyTools(
     },
     async ({ path: nodePath }) => {
       const warnings = await ctx.store.getWarnings();
+      // Levels resolve with each node's frontmatter so metadata deny rules
+      // apply; every warning needs `content` on its own node.
+      const levels = await levelsFor(ctx, [
+        ...(nodePath ? [nodePath] : []),
+        ...warnings.map((w) => w.path),
+      ]);
+      const readable = (p: string) => accessLevelAtLeast(levels.get(p) ?? "none", "content");
 
       if (nodePath) {
-        const level = ctx.policy.resolveLevel(ctx.actor, nodePath);
-        if (!accessLevelAtLeast(level, "content")) return asTextResult([]);
+        if (!readable(nodePath)) return asTextResult([]);
         return asTextResult(
-          warnings.filter((w) => w.path === nodePath || w.path.startsWith(nodePath + "/"))
+          warnings.filter(
+            (w) => (w.path === nodePath || w.path.startsWith(nodePath + "/")) && readable(w.path)
+          )
         );
       }
 
-      const accessible = warnings.filter((w) =>
-        accessLevelAtLeast(ctx.policy.resolveLevel(ctx.actor, w.path), "content")
-      );
-      return asTextResult(accessible);
+      return asTextResult(warnings.filter((w) => readable(w.path)));
     }
   );
 
@@ -665,7 +704,8 @@ export function registerReadOnlyTools(
       path: z.string().describe("Path to the node"),
     },
     async ({ path: nodePath }) => {
-      const level = ctx.policy.resolveLevel(ctx.actor, nodePath);
+      const node = await ctx.store.getNode(nodePath);
+      const level = ctx.policy.resolveLevel(ctx.actor, nodePath, node?.frontmatter ?? {});
       if (!accessLevelAtLeast(level, "content")) return asTextResult([]);
 
       if (options.getHistory && options.rootDir) {

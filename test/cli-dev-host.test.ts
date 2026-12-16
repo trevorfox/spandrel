@@ -52,6 +52,23 @@ describe("spandrel dev — listen address", () => {
     expect(warnings.join("\n")).toMatch(/ungated/i);
   });
 
+  it("accepts a bracketed IPv6 address (--host [::1])", async () => {
+    const warnings: string[] = [];
+    server = createServer((_req, res) => res.end("ok"));
+    const { host } = await listenDevServer(server, { port: 0, host: "[::1]", warn: (m) => warnings.push(m) });
+    expect((server.address() as AddressInfo).address).toBe("::1");
+    expect(host).toBe("::1");
+    expect(warnings).toEqual([]);
+  });
+
+  it("rejects with a clear message when the address cannot be bound", async () => {
+    server = createServer((_req, res) => res.end("ok"));
+    await expect(
+      listenDevServer(server, { port: 0, host: "203.0.113.7", warn: () => {} })
+    ).rejects.toThrow(/Could not start the dev server on 203\.0\.113\.7/);
+    server = null;
+  });
+
   it("does not warn on loopback", async () => {
     const warnings: string[] = [];
     server = createServer((_req, res) => res.end("ok"));

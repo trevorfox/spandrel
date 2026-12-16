@@ -50,7 +50,10 @@ if (command === "--version" || command === "-v" || command === "version") {
     console.error(`[spandrel] ${(err as Error).message}`);
     process.exit(1);
   }
-  dev(devArgs.rootDir, devArgs.host);
+  dev(devArgs.rootDir, devArgs.host).catch((err: unknown) => {
+    console.error(`[spandrel] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
 } else if (command === "mcp") {
   mcp(parsePositional(args));
 } else if (command === "compile") {
@@ -257,8 +260,14 @@ async function dev(rootDir: string, host: string) {
   // Loopback by default: the raw routes above are the author's ungated
   // view. `--host` opts in to other interfaces (with a warning).
   const port = parseInt(process.env.PORT || "4000", 10);
-  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-  await listenDevServer(server, { port, host });
+  let bound: { host: string };
+  try {
+    bound = await listenDevServer(server, { port, host });
+  } catch (err) {
+    console.error(`[spandrel] ${(err as Error).message}`);
+    process.exit(1);
+  }
+  const urlHost = bound.host.includes(":") ? `[${bound.host}]` : bound.host;
   console.log(`[spandrel] Viewer  http://${urlHost}:${port}/`);
   console.log(`[spandrel] REST    http://${urlHost}:${port}/{node,content,search,graph,linkTypes}`);
   console.log(`[spandrel] MCP     stdio — run \`spandrel init-mcp\` for the client config`);

@@ -184,7 +184,9 @@ export function runAccessPolicyConformance(
         });
         const shaped = policy.shapeNode(node, "exists");
         expect(shaped).not.toBeNull();
-        for (const key of Object.keys(shaped!)) {
+        // Keys present with an `undefined` value carry nothing and don't count.
+        for (const [key, value] of Object.entries(shaped!)) {
+          if (value === undefined) continue;
           expect(["path", "name"]).toContain(key);
         }
         expect(shaped!.path).toBe("/clients/acme");

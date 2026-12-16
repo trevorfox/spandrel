@@ -27,6 +27,7 @@ const policy = new AccessPolicy({
     clientsContent: {},
     descOther: {},
     secretExists: {},
+    contentDeny: {},
     public: { default: true },
   },
   policies: {
@@ -46,12 +47,20 @@ const policy = new AccessPolicy({
       operations: ["read"],
     },
     secretExists: { paths: ["/secret/**"], access_level: "exists", operations: ["read"] },
+    // Content everywhere, but private-flagged nodes hidden.
+    contentDeny: {
+      paths: ["/**"],
+      deny: { where: { visibility: ["private"] } },
+      access_level: "content",
+      operations: ["read"],
+    },
     public: { paths: [], access_level: "none", operations: [] },
   },
 });
 
 const ADMIN: Actor = { tier: "authenticated", id: "admin@example.com" };
 const DESC_ONLY: Actor = { tier: "authenticated", roles: ["desc", "secretExists"] };
+const CONTENT_DENY: Actor = { tier: "authenticated", roles: ["contentDeny"] };
 const CLIENTS_CONTENT: Actor = {
   tier: "authenticated",
   roles: ["clientsContent", "descOther", "secretExists"],
@@ -99,6 +108,7 @@ describe("MCP — link entry shaping", () => {
       name: "Private notes",
       description: "Internal notes",
       visibility: "private",
+      links: [{ to: "/nowhere", type: "relates-to" }],
     });
     writeIndex(path.join(root, "projects"), { name: "Projects", description: "All projects" });
     writeIndex(
@@ -373,14 +383,14 @@ describe("MCP — link entry shaping", () => {
     expect(ctx.path).toBe("/secret/hidden");
     expect(ctx.name).toBe("Hidden");
     for (const k of [...HISTORY, ...STRUCTURE]) expect(ctx[k]).toBeUndefined();
-    expect(ctx.outgoing).toEqual([]);
-    expect(ctx.incoming).toEqual([]);
+    expect(Object.keys(ctx).sort()).toEqual(["name", "path"]);
   });
 
   it("get_node at exists reveals path and name only (no history or structure)", async () => {
     const node = await call(descOnly, "get_node", { path: "/secret/hidden" });
     expect(node.name).toBe("Hidden");
     for (const k of [...HISTORY, ...STRUCTURE]) expect(node[k]).toBeUndefined();
+    expect(Object.keys(node).sort()).toEqual(["name", "path"]);
   });
 
   it("created/updated/author need content access (context and get_node)", async () => {
@@ -408,6 +418,72 @@ describe("MCP — link entry shaping", () => {
     expect(secretNav).toEqual({ path: "/secret", name: "Secret", relation: "child" });
   });
 
+  // --- navigate keyword matching ----------------------------------------
+
+  it("navigate keyword does not match descriptions of neighbours below description access", async () => {
+    // /secret is exists-only for descOnly; "area" appears only in its description.
+    const nav = await call(descOnly, "navigate", { path: "/", keyword: "area" });
+    expect(nav.neighbors.some((n: Entry) => n.path === "/secret")).toBe(false);
+    // Name still matches.
+    const byName = await call(descOnly, "navigate", { path: "/", keyword: "secret" });
+    expect(byName.neighbors.some((n: Entry) => n.path === "/secret")).toBe(true);
+    // Full access still matches on description.
+    const full = await call(admin, "navigate", { path: "/", keyword: "area" });
+    expect(full.neighbors.some((n: Entry) => n.path === "/secret")).toBe(true);
+  });
+
+  // --- custom policy edge rules ---------------------------------------------
+
+  it("MCP link lists defer to the policy's shapeEdge (custom stricter rule)", async () => {
+    class NoClientEdges extends AccessPolicy {
+      override shapeEdge(...args: Parameters<AccessPolicy["shapeEdge"]>) {
+        if (args[0].linkType === "client") return null;
+        return super.shapeEdge(...args);
+      }
+    }
+    const strict = new NoClientEdges({
+      roles: { admin: { default: true } },
+      policies: { admin: { paths: ["/**"], access_level: "traverse", operations: ["read"] } },
+    });
+    const server = await createMcpServer({ store, policy: strict });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "strict", version: "1.0.0" });
+    await Promise.all([c.connect(ct), server.connect(st)]);
+
+    const ctx = await call(c, "context", { path: "/clients/acme" });
+    expect(ctx.incoming.some((e: Entry) => e.linkType === "client")).toBe(false);
+    const node = await call(c, "get_node", { path: "/clients/acme" });
+    expect(node.referencedBy.some((l: { type: string }) => l.type === "client")).toBe(false);
+    const refs = await call(c, "get_references", { path: "/clients/acme", direction: "incoming" });
+    expect(refs.some((r: Entry) => r.linkType === "client")).toBe(false);
+    const nav = await call(c, "navigate", { path: "/clients/acme", edgeType: "client" });
+    expect(nav.neighbors).toEqual([]);
+  });
+
+  // --- deny rules on validate / get_history ---------------------------------
+
+  it("get_history and validate apply metadata deny rules", async () => {
+    const server = await createMcpServer({
+      store,
+      policy,
+      actor: CONTENT_DENY,
+      rootDir: root,
+      getHistory: async () => [{ hash: "abc", date: "2025-01-01", message: "edit", author: "x" }] as never,
+    });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "deny", version: "1.0.0" });
+    await Promise.all([c.connect(ct), server.connect(st)]);
+
+    expect(await call(c, "get_history", { path: "/clients/acme/notes" })).toEqual([]);
+    expect((await call(c, "get_history", { path: "/clients/acme" })).length).toBe(1);
+
+    const all = await call(admin, "validate", {});
+    expect(all.some((w: { path: string }) => w.path === "/clients/acme/notes")).toBe(true);
+    const denied = await call(c, "validate", {});
+    expect(denied.some((w: { path: string }) => w.path === "/clients/acme/notes")).toBe(false);
+    expect(await call(c, "validate", { path: "/clients/acme/notes" })).toEqual([]);
+  });
+
   // --- instructions -----------------------------------------------------
 
   it("instructions describe search as matching link metadata too", async () => {
@@ -415,7 +491,7 @@ describe("MCP — link entry shaping", () => {
     expect(instructions).not.toContain("Search matches node text only, not edges");
   });
 
-  // --- REST unchanged ---------------------------------------------------
+  // --- REST: link-entry presentation unchanged; access fixes apply -------
 
   it("REST node JSON still carries mentions and neighbour descriptions", async () => {
     const json = await shapeNodeAsJson(store, policy, ADMIN, "/clients/acme");

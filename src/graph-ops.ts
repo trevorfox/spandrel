@@ -514,6 +514,14 @@ export interface NavigateOptions extends ChildResolutionOptions {
     edge: { from: string; to: string; linkType?: string; description?: string },
     relation: "outgoing" | "incoming"
   ) => boolean;
+  /**
+   * Whether `keyword` may match a neighbour's description. When it returns
+   * false for a path (e.g. the reader sees that neighbour only at
+   * `exists`), the keyword matches the neighbour's name and path only, so
+   * the filter cannot be used to probe a description the reader may not
+   * read. Defaults to always true.
+   */
+  canMatchDescription?: (path: string) => boolean;
 }
 
 export interface NavigateResult {
@@ -539,6 +547,13 @@ export async function resolveNavigate(
 
   function matchesKeyword(n: SpandrelNode, edgeDesc?: string): boolean {
     if (!kw) return true;
+    if (options.canMatchDescription && !options.canMatchDescription(n.path)) {
+      return (
+        n.name.toLowerCase().includes(kw) ||
+        n.path.toLowerCase().includes(kw) ||
+        (edgeDesc?.toLowerCase().includes(kw) ?? false)
+      );
+    }
     return (
       n.name.toLowerCase().includes(kw) ||
       n.description.toLowerCase().includes(kw) ||

@@ -50,14 +50,14 @@ Now query your graph. Open another terminal:
 
 ```bash
 # What's in it?
-curl -s 'localhost:4000/node?depth=1' | jq
+curl -s '127.0.0.1:4000/node?depth=1' | jq
 
 # Search for something you know is there
-curl -s 'localhost:4000/search?q=your%20term%20here' | jq
+curl -s '127.0.0.1:4000/search?q=your%20term%20here' | jq
 
 # Get a node + its content body
-curl -s 'localhost:4000/node/your/node?includeContent=true' | jq
-curl -s 'localhost:4000/content/your/node'
+curl -s '127.0.0.1:4000/node/your/node?includeContent=true' | jq
+curl -s '127.0.0.1:4000/content/your/node'
 ```
 
 Pay attention to:
