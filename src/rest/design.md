@@ -20,7 +20,7 @@ Reference implementation of the [REST](../../docs/architecture/rest.md) wire sur
 | DELETE | `/node/{...path}` | `node.ts` | delete a node and its subtree. Refuses (HTTP 400) when inbound declared-link referrers exist; pass `?cascade=remove-link` to strip the dead link entries from every referrer's frontmatter as part of the deletion |
 | POST | `/node/{...path}/move` | `node.ts` | rename or move a node. Body: `{ "to": "/new/path" }`. Cascades frontmatter rewrites to every declared-link referrer; returns `{ success, from, to, moveResult, warnings }` with `danglingMentions` listing inline prose mentions that were not auto-rewritten |
 | GET | `/graph?root=&depth=` | `graph.ts` | subgraph rooted at `root` to depth `depth` |
-| GET | `/search?q=&path=` | `search.ts` | keyword search results, scoped optionally to a subtree |
+| GET | `/search?q=&path=` | `search.ts` | keyword search results, scoped optionally to a subtree. Access-gated identically to the MCP `search` tool (shared `resolveSearch`): results need `description`, body matches and snippets need `content`, link-metadata matches need the far endpoint at `exists` or higher |
 | GET | `/linkTypes` | `linkTypes.ts` | declared link-type vocabulary |
 
 The root node lives at `/node` (without a trailing slash) and `/content`. Nested paths use the literal node path with a leading slash: `/clients/acme` → `/node/clients/acme`.

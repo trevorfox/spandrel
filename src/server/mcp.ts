@@ -78,6 +78,10 @@ When to use: Consult this graph proactively for questions about ${collections.le
  * graph. Hosts that register their own `search` tool (e.g. to layer vector
  * search on top for paid tiers) can call this to fall through to keyword
  * behaviour when the caller is on a lower tier.
+ *
+ * Access gating happens inside `resolveSearch`: results need `description`,
+ * body matches and snippets need `content`, and edge matches need the far
+ * endpoint at `exists` or higher.
  */
 export async function runKeywordSearch(
   store: GraphStore,
@@ -85,8 +89,7 @@ export async function runKeywordSearch(
   actor: Actor,
   args: { query: string; path?: string }
 ): Promise<SearchResult[]> {
-  const results = await resolveSearch(store, args.query, args.path);
-  return filterReadable(store, policy, actor, results, "description");
+  return resolveSearch(store, args.query, args.path, { policy, actor });
 }
 
 export interface RegisterReadOnlyToolsOptions {

@@ -22,7 +22,7 @@ Read-only (registered for every server):
 - **get_content** — return the markdown body
 - **context** — full node context: content, children, outgoing, incoming
 - **get_references** — typed link edges for a node, optionally filtered by direction
-- **search** — keyword search across node text and edge metadata
+- **search** — keyword search across node text and edge metadata, gated per match source: results need `description` on the node, body matches and body snippets need `content`, and link-metadata matches need the far endpoint at `exists` or higher (the same rule `context` and `get_references` use to list a link). The gating lives in `resolveSearch` (`src/graph-ops.ts`) so MCP and REST cannot drift
 - **navigate** — filtered one-hop traversal
 - **get_graph** — dump nodes and edges in a subtree
 - **validate** — return validation warnings
@@ -35,7 +35,7 @@ Write (registered only when `rootDir` is supplied):
 - **delete_thing** — delete a node and its subtree
 - **move_thing** — rename or move a node, cascading frontmatter rewrites
 
-That is thirteen tools — nine read, four write. Hosts that want to layer their own search (e.g. vector search on a paid tier) can pass `{ skipSearch: true }` when registering and supply their own `search` tool, falling back to `runKeywordSearch` for free-tier callers.
+That is thirteen tools — nine read, four write. Hosts that want to layer their own search (e.g. vector search on a paid tier) can pass `{ skipSearch: true }` when registering and supply their own `search` tool, falling back to `runKeywordSearch` for free-tier callers. `runKeywordSearch` applies the same access gating as the built-in tool; host-supplied search tools are responsible for their own gating (pass `{ policy, actor }` to `resolveSearch` if building on it).
 
 ### Tool description principles
 

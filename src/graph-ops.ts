@@ -1,10 +1,17 @@
 import type { SpandrelNode } from "./compiler/types.js";
 import type { GraphStore } from "./storage/graph-store.js";
+import type { AccessPolicy } from "./access/policy.js";
+import { accessLevelAtLeast } from "./access/policy.js";
+import type { AccessLevel, Actor } from "./access/types.js";
 
 /**
  * Pure graph-traversal helpers shared by every wire surface (MCP, REST,
  * any other consumer). Operate on a GraphStore — no access shaping; the
  * caller applies AccessPolicy.shapeNode / shapeEdge to the results.
+ *
+ * Exception: `resolveSearch` accepts an optional `{ policy, actor }` and
+ * gates matching itself, because *why* a node matched (name, body, edge)
+ * determines what it may reveal and is lost once results are returned.
  *
  * Kept as plain async functions so each wire surface decides its own
  * response shape without re-implementing search ranking, pagination, or
@@ -351,14 +358,55 @@ export interface SearchResult {
   score: number;
 }
 
+/**
+ * Actor + policy for access-gated search. When supplied to `resolveSearch`,
+ * each match source is gated by the level it reveals:
+ *
+ * - Result floor: a node is only returned when the actor holds `description`
+ *   or higher on it.
+ * - Name / description matches: need `description` on the node.
+ * - Body matches (and body snippets): need `content` on the node. Below that
+ *   the body is not searched at all, so a hit is never an existence oracle
+ *   for body text.
+ * - Edge matches (link type / link description): attributed to an endpoint
+ *   only when the actor holds `description` on that endpoint and at least
+ *   `exists` on the other endpoint — the same rule `context`,
+ *   `get_references`, and REST Node JSON `outgoing`/`incoming` use to decide
+ *   whether a link is listed (see AccessPolicy.shapeEdge).
+ */
+export interface SearchAccess {
+  policy: AccessPolicy;
+  actor: Actor;
+}
+
+/**
+ * Keyword search across node name, description, body, and link metadata.
+ *
+ * Wire surfaces must pass `access`. Without it the search is ungated and
+ * results can carry body snippets and link endpoints from any node — only
+ * appropriate for trusted, in-process callers (e.g. CLI tooling over a repo
+ * the caller already owns).
+ */
 export async function resolveSearch(
   store: GraphStore,
   query: string,
-  scopePath?: string
+  scopePath?: string,
+  access?: SearchAccess
 ): Promise<SearchResult[]> {
   const q = query.toLowerCase();
   const results: SearchResult[] = [];
   const seen = new Set<string>();
+
+  const levelCache = new Map<string, AccessLevel>();
+  function levelOf(p: string, node: SpandrelNode | undefined): AccessLevel {
+    if (!access) return "traverse";
+    let level = levelCache.get(p);
+    if (level === undefined) {
+      level = access.policy.resolveLevel(access.actor, p, node?.frontmatter ?? {});
+      levelCache.set(p, level);
+    }
+    return level;
+  }
 
   function addResult(node: SpandrelNode, score: number, snippet: string | null) {
     if (seen.has(node.path)) {
@@ -386,10 +434,14 @@ export async function resolveSearch(
   for (const node of await store.getAllNodes()) {
     if (!inScope(node.path)) continue;
 
+    const level = levelOf(node.path, node);
+    if (!accessLevelAtLeast(level, "description")) continue;
+    const canReadBody = accessLevelAtLeast(level, "content");
+
     const nameExact = node.name.toLowerCase() === q;
     const nameMatch = node.name.toLowerCase().includes(q);
     const descMatch = node.description.toLowerCase().includes(q);
-    const contentMatch = node.content.toLowerCase().includes(q);
+    const contentMatch = canReadBody && node.content.toLowerCase().includes(q);
 
     if (nameMatch || descMatch || contentMatch) {
       let score = 0;
@@ -417,17 +469,21 @@ export async function resolveSearch(
 
     if (linkTypeMatch || linkDescMatch) {
       const snippet = `${edge.from} —${edge.linkType ?? "link"}→ ${edge.to}: ${edge.description ?? ""}`;
-      const edgePaths = [
-        inScope(edge.from) ? edge.from : null,
-        inScope(edge.to) ? edge.to : null,
-      ].filter(Boolean) as string[];
+      const nodeMap = await store.getNodes([edge.from, edge.to]);
+      const fromNode = nodeMap.get(edge.from);
+      const toNode = nodeMap.get(edge.to);
+      const fromLevel = levelOf(edge.from, fromNode);
+      const toLevel = levelOf(edge.to, toNode);
 
-      if (edgePaths.length > 0) {
-        const nodeMap = await store.getNodes(edgePaths);
-        for (const p of edgePaths) {
-          const node = nodeMap.get(p);
-          if (node) addResult(node, linkTypeMatch ? 60 : 40, snippet);
-        }
+      const candidates: Array<[SpandrelNode | undefined, AccessLevel, AccessLevel]> = [
+        [fromNode, fromLevel, toLevel],
+        [toNode, toLevel, fromLevel],
+      ];
+      for (const [node, selfLevel, otherLevel] of candidates) {
+        if (!node || !inScope(node.path)) continue;
+        if (!accessLevelAtLeast(selfLevel, "description")) continue;
+        if (!accessLevelAtLeast(otherLevel, "exists")) continue;
+        addResult(node, linkTypeMatch ? 60 : 40, snippet);
       }
     }
   }
