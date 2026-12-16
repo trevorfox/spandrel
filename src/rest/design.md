@@ -47,7 +47,7 @@ The Node JSON is recursive — `children`, `outgoing`, and `incoming` are themse
     { "path": "/clients/acme/project-x", "name": "Project X", "_links": { "self": { "href": "/node/clients/acme/project-x" } } }
   ],
   "outgoing": [
-    { "href": "/node/projects/alpha", "path": "/projects/alpha", "name": "Alpha", "linkType": "client", "linkDescription": null, "linkTypeDescription": null }
+    { "href": "/node/projects/alpha", "path": "/projects/alpha", "name": "Alpha", "description": "The alpha project", "linkType": "client", "linkDescription": null }
   ],
   "incoming": []
 }

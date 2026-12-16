@@ -11,7 +11,7 @@ Any conforming storage backend must support:
 - **Read a node by path** — return the full node or null
 - **Read all nodes** — for search, validation, and graph traversal
 - **Read edges** — filtered by from, to, or type
-- **Read link types** — return the `/linkTypes/*` declared vocabulary as `Map<stem, LinkTypeInfo>` for edge decoration and MCP instructions
+- **Read link types** — return the `_links/config.yaml` declared vocabulary as `Map<stem, LinkTypeInfo>` (an authoring artifact for governance, the graph bundle, and REST `/linkTypes`; not decorated onto edges or put in MCP instructions)
 - **Write warnings** — validation warnings produced during compilation
 - **Clear and rebuild** — for full recompilation
 

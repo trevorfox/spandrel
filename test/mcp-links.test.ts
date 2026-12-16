@@ -87,6 +87,7 @@ describe("MCP — link entry shaping", () => {
       {
         name: "Acme Corp",
         description: "Acme long neighbour description",
+        author: "/people/jane",
         links: [{ to: "/projects/alpha", type: "project", description: "Main engagement" }],
       },
       "Acme works on [Alpha](/projects/alpha) and [Beta](/projects/beta)."
@@ -117,6 +118,7 @@ describe("MCP — link entry shaping", () => {
       {
         name: "Hidden",
         description: "TOP SECRET description",
+        author: "/people/jane",
         links: [{ to: "/clients/acme", type: "watches", description: "Watch target" }],
       },
       "Also mentions [Acme](/clients/acme)."
@@ -140,6 +142,12 @@ describe("MCP — link entry shaping", () => {
     }
 
     store = await compile(root);
+    // No git in the temp dir — stamp history fields so leaks are observable.
+    for (const p of ["/clients/acme", "/secret/hidden"]) {
+      const n = (await store.getNode(p))!;
+      n.created = "2025-01-01T00:00:00Z";
+      n.updated = "2025-06-01T00:00:00Z";
+    }
     admin = await connect(store, ADMIN);
     descOnly = await connect(store, DESC_ONLY);
     clientsContent = await connect(store, CLIENTS_CONTENT);
@@ -345,6 +353,51 @@ describe("MCP — link entry shaping", () => {
     // Typed incoming from /projects/alpha must survive even though the
     // outgoing mention to the same node was filtered.
     expect(nav.neighbors.some((n: Entry) => n.path === "/projects/alpha")).toBe(true);
+  });
+
+  // --- exists / description level node fields ----------------------------
+
+  const HISTORY = ["created", "updated", "author"];
+  const STRUCTURE = ["nodeType", "depth", "parent", "description", "content"];
+
+  it("context at exists reveals path and name only (no history or structure)", async () => {
+    const ctx = await call(descOnly, "context", { path: "/secret/hidden" });
+    expect(ctx.path).toBe("/secret/hidden");
+    expect(ctx.name).toBe("Hidden");
+    for (const k of [...HISTORY, ...STRUCTURE]) expect(ctx[k]).toBeUndefined();
+    expect(ctx.outgoing).toEqual([]);
+    expect(ctx.incoming).toEqual([]);
+  });
+
+  it("get_node at exists reveals path and name only (no history or structure)", async () => {
+    const node = await call(descOnly, "get_node", { path: "/secret/hidden" });
+    expect(node.name).toBe("Hidden");
+    for (const k of [...HISTORY, ...STRUCTURE]) expect(node[k]).toBeUndefined();
+  });
+
+  it("created/updated/author need content access (context and get_node)", async () => {
+    const ctx = await call(descOnly, "context", { path: "/clients/acme" });
+    expect(ctx.nodeType).toBeDefined();
+    for (const k of HISTORY) expect(ctx[k]).toBeUndefined();
+    const node = await call(descOnly, "get_node", { path: "/clients/acme" });
+    expect(node.nodeType).toBeDefined();
+    for (const k of HISTORY) expect(node[k]).toBeUndefined();
+
+    const full = await call(clientsContent, "context", { path: "/clients/acme" });
+    expect(full.created).toBe("2025-01-01T00:00:00Z");
+    expect(full.author).toBe("/people/jane");
+    const fullNode = await call(clientsContent, "get_node", { path: "/clients/acme" });
+    expect(fullNode.updated).toBe("2025-06-01T00:00:00Z");
+    expect(fullNode.author).toBe("/people/jane");
+  });
+
+  it("exists-level children and navigate neighbours carry path and name only", async () => {
+    const ctx = await call(descOnly, "context", { path: "/" });
+    const secret = ctx.children.find((c: Entry) => c.path === "/secret");
+    expect(secret).toEqual({ path: "/secret", name: "Secret" });
+    const nav = await call(descOnly, "navigate", { path: "/" });
+    const secretNav = nav.neighbors.find((n: Entry) => n.path === "/secret");
+    expect(secretNav).toEqual({ path: "/secret", name: "Secret", relation: "child" });
   });
 
   // --- instructions -----------------------------------------------------

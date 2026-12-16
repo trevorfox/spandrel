@@ -171,6 +171,26 @@ export function runAccessPolicyConformance(
       });
     });
 
+    describe("invariant: `exists` reveals path and name only", () => {
+      const policy = factory(FIXTURE_CONFIG);
+
+      it("shapeNode at `exists` returns no field beyond path and name", () => {
+        const node = makeNode("/clients/acme", {
+          description: "Desc",
+          content: "Body",
+          created: "2025-01-01T00:00:00Z",
+          updated: "2025-06-01T00:00:00Z",
+          author: "/people/jane",
+        });
+        const shaped = policy.shapeNode(node, "exists");
+        expect(shaped).not.toBeNull();
+        for (const key of Object.keys(shaped!)) {
+          expect(["path", "name"]).toContain(key);
+        }
+        expect(shaped!.path).toBe("/clients/acme");
+      });
+    });
+
     describe("invariant: null shaping at level `none`", () => {
       const policy = factory(FIXTURE_CONFIG);
 

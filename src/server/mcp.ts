@@ -294,14 +294,20 @@ function truncationFields(
   };
 }
 
-/** Drop child descriptions the actor may not read (exists-level children). */
-async function shapeChildren<T extends { path: string; description: string }>(
+/**
+ * Shape child summaries by each child's level: a child the actor sees only
+ * at `exists` is reduced to `{ path, name }` (AccessPolicy.shapeNode's
+ * exists shape — no description, type, depth, or grandchild paths).
+ */
+async function shapeChildren<T extends { path: string; name: string }>(
   ctx: BoundContext,
   children: T[]
 ): Promise<T[]> {
   const levels = await levelsFor(ctx, children.map((c) => c.path));
   return children.map((c) =>
-    accessLevelAtLeast(levels.get(c.path) ?? "none", "description") ? c : { ...c, description: "" }
+    accessLevelAtLeast(levels.get(c.path) ?? "none", "description")
+      ? c
+      : ({ path: c.path, name: c.name } as unknown as T)
   );
 }
 
@@ -370,28 +376,28 @@ export function registerReadOnlyTools(
       result.referencedBy = incoming.items;
       let referencedByTotal = incoming.total;
 
-      // Strip fields the actor's level doesn't permit.
-      if (!accessLevelAtLeast(level, "description")) {
-        result.description = "";
-        result.children = [];
-        result.links = [];
-        result.referencedBy = [];
-        referencedByTotal = 0;
-      }
-      if (!accessLevelAtLeast(level, "content")) {
-        result.content = null;
-      }
-      const { referencedBy, ...rest } = result;
-      const { content, created, updated, author, ...head } = rest;
+      // Strip fields the actor's level doesn't permit: `exists` reveals
+      // path + name only; created/updated/author need `content` (as REST).
+      const canDescribe = accessLevelAtLeast(level, "description");
+      const canRead = accessLevelAtLeast(level, "content");
+      const referencedBy = canDescribe ? result.referencedBy : [];
+      if (!canDescribe) referencedByTotal = 0;
       return asTextResult({
-        ...head,
+        path: result.path,
+        name: result.name,
+        description: canDescribe ? result.description : "",
+        nodeType: canDescribe ? result.nodeType : null,
+        depth: canDescribe ? result.depth : null,
+        parent: canDescribe ? result.parent : null,
+        children: canDescribe ? result.children : [],
+        links: canDescribe ? result.links : [],
         referencedBy,
         referencedByTotal,
         ...truncationFields("referencedBy", nodePath, referencedBy.length, referencedByTotal),
-        content,
-        created,
-        updated,
-        author,
+        content: canRead ? result.content : null,
+        created: canRead ? result.created : null,
+        updated: canRead ? result.updated : null,
+        author: canRead ? result.author : null,
       });
     }
   );
@@ -468,15 +474,18 @@ export function registerReadOnlyTools(
         refKey
       );
 
+      // `exists` reveals path + name only; created/updated/author need
+      // `content` (matches REST's shapeNodeAsJson).
       const canDescribe = accessLevelAtLeast(level, "description");
+      const canRead = accessLevelAtLeast(level, "content");
       return asTextResult({
         path: result.path,
         name: result.name,
         description: canDescribe ? result.description : "",
-        nodeType: result.nodeType,
-        depth: result.depth,
-        parent: result.parent,
-        content: accessLevelAtLeast(level, "content") ? result.content : null,
+        nodeType: canDescribe ? result.nodeType : null,
+        depth: canDescribe ? result.depth : null,
+        parent: canDescribe ? result.parent : null,
+        content: canRead ? result.content : null,
         children: canDescribe ? children : [],
         outgoing: canDescribe ? outgoing : [],
         incoming: canDescribe ? incoming.items : [],
@@ -484,9 +493,9 @@ export function registerReadOnlyTools(
         ...(canDescribe
           ? truncationFields("incoming", nodePath, incoming.items.length, incoming.total)
           : {}),
-        created: result.created,
-        updated: result.updated,
-        author: result.author,
+        created: canRead ? result.created : null,
+        updated: canRead ? result.updated : null,
+        author: canRead ? result.author : null,
       });
     }
   );
@@ -573,12 +582,16 @@ export function registerReadOnlyTools(
       const levels = await levelsFor(ctx, readable.map((n) => n.path));
       // Linked neighbours carry the edge's description, not the neighbour's
       // own; children keep theirs (unless the actor sees them only at exists).
-      result.neighbors = readable.map((n) =>
-        n.relation === "child" && accessLevelAtLeast(levels.get(n.path) ?? "none", "description")
-          ? n
-          : { ...n, description: "" }
-      );
-      return asTextResult(result);
+      // An exists-level neighbour also loses its nodeType (path + name only).
+      const neighbors = readable.map((n) => {
+        const edge = { relation: n.relation, linkType: n.linkType, linkDescription: n.linkDescription };
+        if (!accessLevelAtLeast(levels.get(n.path) ?? "none", "description")) {
+          return { path: n.path, name: n.name, ...edge };
+        }
+        const description = n.relation === "child" ? n.description : "";
+        return { path: n.path, name: n.name, description, nodeType: n.nodeType, ...edge };
+      });
+      return asTextResult({ ...result, neighbors });
     }
   );
 

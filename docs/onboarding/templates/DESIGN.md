@@ -54,5 +54,5 @@ If the template wants to ship `DESIGN.md` files for each collection (strong sign
 ## Anti-patterns
 
 - **Overlapping with other templates.** If saas-startup and product-strategy both have `/features/`, the collection vocabulary should be identical between them. Don't invent parallel names for the same concept.
-- **Edge-type sprawl.** Templates should use small, consistent edge vocabularies — ten or fewer link types per template. If more are needed, declare them as `/linkTypes/` nodes rather than inventing ad-hoc variants.
+- **Edge-type sprawl.** Templates should use small, consistent edge vocabularies — ten or fewer link types per template. If more are needed, declare them in `_links/config.yaml` rather than inventing ad-hoc variants.
 - **Premature ramp modeling.** The per-template ramp/phase model is tracked in ROADMAP.md as a deferred concern. Don't add "Phase 1 / Phase 2" sections until that's designed.

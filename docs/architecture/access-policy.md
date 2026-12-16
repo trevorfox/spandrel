@@ -50,6 +50,22 @@ Every conformant implementation preserves these:
 - **Monotonicity** — information visible at a level is also visible at all higher levels. Higher access never hides information.
 - **Null shaping** — shaping a node at level `none` returns null. There is no "redacted shell" state distinct from invisibility.
 - **Read–write orthogonality** — read level and write capability are independent axes. Write is not a level above traverse; it is a separate gate.
+- **Exists reveals path and name only** — at level `exists` an actor learns that a node is there and what it is called, never its description, structure, body, or history. This holds wherever the node appears in a response: as the requested node, as a child in a listing, or as the far end of a link.
+
+## What each level reveals on the wire
+
+Wire surfaces shape every node they serialize — the requested node, each child, each link endpoint — by the actor's level on *that* node:
+
+| Level | Revealed |
+|---|---|
+| `exists` | Path and name |
+| `description` | Adds description, structural metadata (type, depth, parent, children), and link edges with their type and description |
+| `content` | Adds the body and history metadata (created, updated, author) |
+| `traverse` | Same fields as `content` |
+
+A link edge is visible when both endpoints are at least `exists`; its far endpoint's description comes along only when the actor holds `description` or higher on that endpoint.
+
+Inline `mentions` edges are derived from a body. [MCP](/architecture/mcp) treats them as part of that body: it lists a mention only to an actor with `content` on the mention's source node. REST currently lists mentions alongside declared links at `description`; aligning REST is an open question, not yet part of this contract.
 
 ## Wire surface contract
 
