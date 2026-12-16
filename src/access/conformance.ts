@@ -191,6 +191,27 @@ export function runAccessPolicyConformance(
       });
     });
 
+    describe("invariant: body-derived mentions require content on their source", () => {
+      const policy = factory(FIXTURE_CONFIG);
+      const mention: SpandrelEdge = {
+        from: "/a",
+        to: "/b",
+        type: "link",
+        linkType: "mentions",
+        description: "anchor text",
+      };
+
+      it("shapeEdge hides a mentions edge unless the source is at least `content`", () => {
+        expect(policy.shapeEdge(mention, "exists", "content")).toBeNull();
+        expect(policy.shapeEdge(mention, "description", "content")).toBeNull();
+        expect(policy.shapeEdge(mention, "content", "exists")).not.toBeNull();
+      });
+
+      it("declared links are unaffected", () => {
+        expect(policy.shapeEdge(makeEdge("/a", "/b"), "description", "exists")).not.toBeNull();
+      });
+    });
+
     describe("invariant: null shaping at level `none`", () => {
       const policy = factory(FIXTURE_CONFIG);
 

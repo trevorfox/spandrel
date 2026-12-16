@@ -3,6 +3,7 @@ import { jsonResponse, errorResponse } from "../router.js";
 import { resolveGraph, MAX_GRAPH_DEPTH } from "../../graph-ops.js";
 import { nodeHref } from "../shape.js";
 import { accessLevelAtLeast } from "../../access/policy.js";
+import type { AccessLevel } from "../../access/types.js";
 
 /**
  * GET /graph?root=&depth=&includeNonNavigable= — return the subgraph rooted at `root`.
@@ -38,15 +39,35 @@ export const handleGraph: RestHandler = async (_req, url, ctx) => {
     return true;
   });
 
+  // Levels for every node and every listed child path, so exists-level
+  // nodes shrink to path + name and child lists drop invisible paths.
+  const childPaths = visibleNodes.flatMap((n) => n.children);
+  const childMap = await ctx.store.getNodes(childPaths);
+  const levelOf = (p: string): AccessLevel => {
+    const full = nodeMap.get(p) ?? childMap.get(p);
+    return ctx.policy.resolveLevel(ctx.actor, p, full?.frontmatter ?? {});
+  };
+
+  // Endpoint visibility plus the body-derived mentions rule (shapeEdge).
   const visibleEdges = result.edges.filter(
-    (e) => visiblePaths.has(e.from) && visiblePaths.has(e.to)
+    (e) =>
+      visiblePaths.has(e.from) &&
+      visiblePaths.has(e.to) &&
+      ctx.policy.shapeEdge(e, levelOf(e.from), levelOf(e.to)) !== null
   );
 
   return jsonResponse(200, {
-    nodes: visibleNodes.map((n) => ({
-      ...n,
-      _links: { self: { href: nodeHref(n.path) } },
-    })),
+    nodes: visibleNodes.map((n) => {
+      const _links = { self: { href: nodeHref(n.path) } };
+      if (!accessLevelAtLeast(levelOf(n.path), "description")) {
+        return { path: n.path, name: n.name, _links };
+      }
+      return {
+        ...n,
+        children: n.children.filter((c) => accessLevelAtLeast(levelOf(c), "exists")),
+        _links,
+      };
+    }),
     edges: visibleEdges.map((e) => ({
       ...e,
       _links: {

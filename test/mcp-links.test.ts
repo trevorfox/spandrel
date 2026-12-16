@@ -9,6 +9,7 @@ import type { Actor } from "../src/access/types.js";
 import type { GraphStore } from "../src/storage/graph-store.js";
 import { buildInstructions, createMcpServer } from "../src/server/mcp.js";
 import { shapeNodeAsJson } from "../src/rest/shape.js";
+import { handleGraph } from "../src/rest/handlers/graph.js";
 import { createTempDir, writeIndex } from "./test-helpers.js";
 
 /**
@@ -30,9 +31,10 @@ const policy = new AccessPolicy({
   },
   policies: {
     admin: { paths: ["/**"], access_level: "traverse", operations: ["read"] },
-    // Description everywhere except /secret.
+    // Description everywhere except /secret; private-flagged nodes hidden.
     desc: {
       paths: ["/", "/clients/**", "/projects/**", "/people/**", "/hub", "/fans/**"],
+      deny: { where: { visibility: ["private"] } },
       access_level: "description",
       operations: ["read"],
     },
@@ -92,6 +94,12 @@ describe("MCP — link entry shaping", () => {
       },
       "Acme works on [Alpha](/projects/alpha) and [Beta](/projects/beta)."
     );
+    // A child of acme the description-only actor cannot see at all.
+    writeIndex(path.join(root, "clients", "acme", "notes"), {
+      name: "Private notes",
+      description: "Internal notes",
+      visibility: "private",
+    });
     writeIndex(path.join(root, "projects"), { name: "Projects", description: "All projects" });
     writeIndex(
       path.join(root, "projects", "alpha"),
@@ -423,7 +431,74 @@ describe("MCP — link entry shaping", () => {
 
     const restricted = await shapeNodeAsJson(store, policy, DESC_ONLY, "/clients/acme");
     const hidden = restricted!.incoming!.filter((r) => r.path === "/secret/hidden");
-    expect(hidden).toHaveLength(2);
-    expect(hidden.every((r) => r.description === undefined && r.name === "Hidden")).toBe(true);
+    // The typed link survives without a description; the body mention from
+    // an exists-level source is hidden.
+    expect(hidden).toHaveLength(1);
+    expect(hidden[0].linkType).toBe("watches");
+    expect(hidden[0].description).toBeUndefined();
+    expect(hidden[0].name).toBe("Hidden");
+  });
+
+  // --- REST mentions follow the body ------------------------------------
+
+  it("REST hides outgoing mentions below content on the node", async () => {
+    const json = await shapeNodeAsJson(store, policy, DESC_ONLY, "/clients/acme");
+    expect(json!.outgoing!.some((r) => r.linkType === "mentions")).toBe(false);
+    expect(json!.outgoing!.map((r) => r.path)).toEqual(["/projects/alpha"]);
+    const content = await shapeNodeAsJson(store, policy, CLIENTS_CONTENT, "/clients/acme");
+    expect(content!.outgoing!.some((r) => r.path === "/projects/beta" && r.linkType === "mentions")).toBe(true);
+  });
+
+  it("REST hides incoming mentions below content on the source", async () => {
+    const json = await shapeNodeAsJson(store, policy, CLIENTS_CONTENT, "/clients/acme");
+    const incoming = json!.incoming!;
+    expect(incoming.some((r) => r.path === "/people/jane")).toBe(false);
+    expect(incoming.some((r) => r.linkType === "mentions")).toBe(false);
+    expect(incoming.some((r) => r.path === "/projects/alpha" && r.linkType === "client")).toBe(true);
+  });
+
+  // --- grandchild path lists ----------------------------------------------
+
+  it("MCP child summaries list only grandchildren the actor can see", async () => {
+    const ctx = await call(descOnly, "context", { path: "/clients" });
+    const acme = ctx.children.find((c: Entry) => c.path === "/clients/acme");
+    expect(acme.children).toEqual([]);
+    const adminCtx = await call(admin, "context", { path: "/clients" });
+    expect(adminCtx.children.find((c: Entry) => c.path === "/clients/acme").children).toEqual([
+      "/clients/acme/notes",
+    ]);
+
+    const node = await call(descOnly, "get_node", { path: "/clients" });
+    expect(node.children.find((c: Entry) => c.path === "/clients/acme").children).toEqual([]);
+    const deep = await call(descOnly, "get_node", { path: "/", depth: 3 });
+    expect(JSON.stringify(deep)).not.toContain("/clients/acme/notes");
+  });
+
+  it("MCP get_graph hides invisible grandchildren, exists-level detail, and hidden mentions", async () => {
+    const g = await call(descOnly, "get_graph", { path: "/" });
+    expect(JSON.stringify(g)).not.toContain("/clients/acme/notes");
+    const secret = g.nodes.find((n: Entry) => n.path === "/secret");
+    expect(secret).toEqual({ path: "/secret", name: "Secret" });
+    expect(JSON.stringify(g)).not.toContain("TOP SECRET");
+    expect(
+      g.edges.some((e: Entry & { from: string }) => e.from === "/clients/acme" && e.linkType === "mentions")
+    ).toBe(false);
+  });
+
+  it("REST /graph hides invisible grandchildren, exists-level detail, and hidden mentions", async () => {
+    const url = new URL("http://localhost/graph?root=/");
+    const res = await handleGraph(new Request(url), { pathname: url.pathname, searchParams: url.searchParams }, {
+      store,
+      policy,
+      actor: DESC_ONLY,
+    });
+    const g = await res.json();
+    expect(JSON.stringify(g)).not.toContain("/clients/acme/notes");
+    expect(JSON.stringify(g)).not.toContain("TOP SECRET");
+    const secret = g.nodes.find((n: Entry) => n.path === "/secret");
+    expect(secret.description).toBeUndefined();
+    expect(
+      g.edges.some((e: Entry & { from: string }) => e.from === "/clients/acme" && e.linkType === "mentions")
+    ).toBe(false);
   });
 });

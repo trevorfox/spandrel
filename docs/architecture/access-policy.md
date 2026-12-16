@@ -24,7 +24,7 @@ Every conformant Access Policy answers four questions, two for reads and two for
 - **Resolve level** — given an actor and a path, return the [access level](/architecture/access) that actor has at that path.
 - **Check write** — given an actor and a path, return whether that actor can modify the node at that path.
 - **Shape node** — given a node and an access level, trim the node to what's visible at that level. Returns null if the level is `none`.
-- **Shape edge** — given an edge and an access level, trim the edge to what's visible. Returns null if the actor can't see the target.
+- **Shape edge** — given an edge and the actor's levels on its two endpoints, trim the edge to what's visible. Returns null if the actor can't see either endpoint, or if the edge is a body-derived `mentions` link and the actor can't read its source's body.
 
 Together these answer everything a wire surface needs: what to include in a response, and whether to allow a write.
 
@@ -51,6 +51,8 @@ Every conformant implementation preserves these:
 - **Null shaping** — shaping a node at level `none` returns null. There is no "redacted shell" state distinct from invisibility.
 - **Read–write orthogonality** — read level and write capability are independent axes. Write is not a level above traverse; it is a separate gate.
 - **Exists reveals path and name only** — at level `exists` an actor learns that a node is there and what it is called, never its description, structure, body, or history. This holds wherever the node appears in a response: as the requested node, as a child in a listing, or as the far end of a link.
+- **Mentions follow the body** — an inline `[text](/path)` link compiles to a `mentions` edge that exposes the structure of its source's body. It is visible only to an actor with `content` on the source node, in either direction: a node's outgoing mentions need `content` on that node, and its incoming mentions need `content` on each mentioning node.
+- **Child lists hold visible paths only** — any list of child paths (a node's `children`, or a child summary's own `children`) contains only paths the actor holds at least `exists` on. A hidden node is never revealed by being listed under a visible parent.
 
 ## What each level reveals on the wire
 
@@ -65,7 +67,7 @@ Wire surfaces shape every node they serialize — the requested node, each child
 
 A link edge is visible when both endpoints are at least `exists`; its far endpoint's description comes along only when the actor holds `description` or higher on that endpoint.
 
-Inline `mentions` edges are derived from a body. [MCP](/architecture/mcp) treats them as part of that body: it lists a mention only to an actor with `content` on the mention's source node. REST currently lists mentions alongside declared links at `description`; aligning REST is an open question, not yet part of this contract.
+Body-derived `mentions` edges are the exception to the endpoint rule: they additionally need `content` on their source node, on every wire surface (MCP, REST, and the static `publish` bundle). Child path lists are filtered the same way everywhere: `shapeNode` returns a node's `children` as stored, and the wire surface drops paths the actor cannot see before serializing.
 
 ## Wire surface contract
 

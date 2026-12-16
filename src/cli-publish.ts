@@ -5,7 +5,7 @@ import { compile } from "./compiler/compiler.js";
 import { emitGraph } from "./compiler/emit-graph.js";
 import { loadAccessConfig } from "./access/config.js";
 import { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
-import type { Actor } from "./access/types.js";
+import type { AccessLevel, Actor } from "./access/types.js";
 import type { SpandrelNode, SpandrelEdge, ValidationWarning } from "./compiler/types.js";
 import { InMemoryGraphStore } from "./storage/in-memory-graph-store.js";
 import type { GraphStore } from "./storage/graph-store.js";
@@ -107,9 +107,11 @@ export async function stripPrivateNodes(
 
   const filtered = new InMemoryGraphStore();
   const visiblePaths = new Set<string>();
+  const levels = new Map<string, AccessLevel>();
 
   for (const node of await source.getAllNodes()) {
     const level = policy.resolveLevel(actor, node.path, node.frontmatter);
+    levels.set(node.path, level);
     if (level === "none") continue;
     if (!accessLevelAtLeast(level, "exists")) continue;
 
@@ -148,8 +150,13 @@ export async function stripPrivateNodes(
     }
   }
 
+  // Endpoint visibility plus the body-derived mentions rule: a mention is
+  // published only when the public actor can read its source's body.
   const edges: SpandrelEdge[] = (await source.getEdges()).filter(
-    (e) => visiblePaths.has(e.from) && visiblePaths.has(e.to)
+    (e) =>
+      visiblePaths.has(e.from) &&
+      visiblePaths.has(e.to) &&
+      policy.shapeEdge(e, levels.get(e.from) ?? "none", levels.get(e.to) ?? "none") !== null
   );
   await filtered.replaceEdges(edges);
 

@@ -53,7 +53,7 @@ The Node JSON is recursive — `children`, `outgoing`, and `incoming` are themse
 }
 ```
 
-When access level is `exists`, the response collapses to the minimum HAL skeleton (`{ path, name, _links: { self } }`). When level is `description`, structural metadata is included but `content` and timestamps are omitted. At `content` level the body can be embedded inline with `?includeContent=true`; otherwise clients should follow `_links.content.href`.
+When access level is `exists`, the response collapses to the minimum HAL skeleton (`{ path, name, _links: { self } }`). When level is `description`, structural metadata is included but `content` and timestamps are omitted. At `content` level the body can be embedded inline with `?includeContent=true`; otherwise clients should follow `_links.content.href`. Each `outgoing` / `incoming` entry passes `AccessPolicy.shapeEdge`: the far endpoint must be at least `exists` (its `description` appears only at `description` or higher), and a body-derived `mentions` entry needs `content` on the node whose body it comes from. `GET /graph` applies the same rules: exists-level nodes are `{ path, name }`, child path lists drop paths the actor cannot see, and hidden mentions are dropped.
 
 ## Content-type negotiation
 

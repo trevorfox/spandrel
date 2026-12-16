@@ -295,20 +295,26 @@ function truncationFields(
 }
 
 /**
- * Shape child summaries by each child's level: a child the actor sees only
- * at `exists` is reduced to `{ path, name }` (AccessPolicy.shapeNode's
- * exists shape — no description, type, depth, or grandchild paths).
+ * Shape node summaries by each node's level: a node the actor sees only at
+ * `exists` is reduced to `{ path, name }` (AccessPolicy.shapeNode's exists
+ * shape — no description, type, depth, or child paths). A summary's own
+ * `children` path list keeps only paths the actor can see (≥ exists).
  */
-async function shapeChildren<T extends { path: string; name: string }>(
+async function shapeChildren<T extends { path: string; name: string; children?: string[] }>(
   ctx: BoundContext,
   children: T[]
 ): Promise<T[]> {
-  const levels = await levelsFor(ctx, children.map((c) => c.path));
-  return children.map((c) =>
-    accessLevelAtLeast(levels.get(c.path) ?? "none", "description")
-      ? c
-      : ({ path: c.path, name: c.name } as unknown as T)
-  );
+  const levels = await levelsFor(ctx, [
+    ...children.map((c) => c.path),
+    ...children.flatMap((c) => c.children ?? []),
+  ]);
+  const visible = (p: string) => accessLevelAtLeast(levels.get(p) ?? "none", "exists");
+  return children.map((c) => {
+    if (!accessLevelAtLeast(levels.get(c.path) ?? "none", "description")) {
+      return { path: c.path, name: c.name } as unknown as T;
+    }
+    return c.children ? { ...c, children: c.children.filter(visible) } : c;
+  });
 }
 
 function asTextResult(value: unknown): { content: Array<{ type: "text"; text: string }> } {
@@ -611,10 +617,18 @@ export function registerReadOnlyTools(
       }
 
       const result = await resolveGraph(ctx.store, nodePath ?? "/", requestedDepth);
-      const visibleNodes = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.nodes);
-      const visiblePaths = new Set(visibleNodes.map((n) => n.path));
+      const readable = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.nodes);
+      const visiblePaths = new Set(readable.map((n) => n.path));
+      // exists-level nodes shrink to path + name; child path lists drop
+      // invisible paths.
+      const visibleNodes = await shapeChildren(ctx, readable);
+      const levels = await levelsFor(ctx, Array.from(visiblePaths));
+      // Endpoint visibility plus the body-derived mentions rule (shapeEdge).
       const visibleEdges = result.edges.filter(
-        (e) => visiblePaths.has(e.from) && visiblePaths.has(e.to)
+        (e) =>
+          visiblePaths.has(e.from) &&
+          visiblePaths.has(e.to) &&
+          ctx.policy.shapeEdge(e, levels.get(e.from) ?? "none", levels.get(e.to) ?? "none") !== null
       );
       return asTextResult({ nodes: visibleNodes, edges: visibleEdges });
     }
