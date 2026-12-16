@@ -20,6 +20,28 @@ function writeLeaf(filePath: string, name: string): void {
   );
 }
 
+async function waitForLiveWatch(
+  watcher: ReturnType<typeof watchTree>,
+  probePath: string,
+  timeoutMs = 2000,
+): Promise<void> {
+  let seen = false;
+  const onEvent = (_event: string, p: string): void => {
+    if (p === probePath) seen = true;
+  };
+  watcher.on("all", onEvent);
+  try {
+    const deadline = Date.now() + timeoutMs;
+    for (let i = 0; !seen; i++) {
+      if (Date.now() > deadline) throw new Error(`watcher never observed ${probePath}`);
+      fs.writeFileSync(probePath, String(i));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } finally {
+    watcher.off("all", onEvent);
+  }
+}
+
 describe("Watcher — concurrent change handling", () => {
   let root: string;
   let watcher: ReturnType<typeof watchTree> | null = null;
@@ -61,11 +83,21 @@ describe("Watcher — concurrent change handling", () => {
     // unlink events can be missed entirely on some platforms.
     await new Promise<void>((resolve) => watcher!.on("ready", () => resolve()));
 
+    // `ready` means chokidar finished its initial scan, not that the OS watch
+    // on patterns/ is delivering events. On macOS there is a short window
+    // after `ready` in which fs.watch drops events outright (no raw event is
+    // ever emitted), so unlinking immediately lost both events in ~2-3% of
+    // runs. Handshake: rewrite a non-.md probe file (ignored by the watcher's
+    // recompile path) until chokidar reports it, proving the watch is live.
+    await waitForLiveWatch(watcher, path.join(root, "patterns", "watch-probe.txt"));
+
     fs.unlinkSync(path.join(root, "patterns", "a.md"));
     fs.unlinkSync(path.join(root, "patterns", "b.md"));
 
     // Poll until both events have been processed and the store has settled.
-    const deadline = Date.now() + 5000;
+    // Deadline stays under the test timeout so a real regression fails on the
+    // assertions below, not as an opaque "Test timed out".
+    const deadline = Date.now() + 3000;
     while (Date.now() < deadline) {
       if (observed >= 2 && !(await store.hasNode("/patterns/a")) && !(await store.hasNode("/patterns/b"))) {
         break;
