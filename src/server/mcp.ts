@@ -13,6 +13,7 @@ import {
   resolveNavigate,
   resolveGraph,
   MAX_GRAPH_DEPTH,
+  type RichReference,
   type SearchResult,
 } from "../graph-ops.js";
 import {
@@ -67,7 +68,7 @@ ${nodeCount} nodes, ${edgeCount} typed edges.${collectionsLine}
 How to use:
 - Start with context("/") to orient. Follow edges to discover content.
 - Use context() for traversal and relationship questions — answers live in edges, not keyword matches.
-- Use search() as a fallback when you don't know where to start. Search matches node text only, not edges.
+- Use search() as a fallback when you don't know where to start. Search matches node names, descriptions, and bodies, plus link types and link descriptions — but it ranks keywords, it does not follow relationships.
 - For "who owns X" or "what connects to Y", use get_references() or context() — not search.
 
 When to use: Consult this graph proactively for questions about ${collections.length > 0 ? collections.map(c => c.replace(/ \(.*/, "").toLowerCase()).join(", ") : "the domain it covers"}.`;
@@ -153,6 +154,157 @@ async function filterReadable<T extends { path: string }>(
   });
 }
 
+/** Resolve the actor's level on each path (with node frontmatter for deny rules). */
+async function levelsFor(ctx: BoundContext, paths: string[]): Promise<Map<string, AccessLevel>> {
+  const unique = Array.from(new Set(paths));
+  const nodeMap = await ctx.store.getNodes(unique);
+  const levels = new Map<string, AccessLevel>();
+  for (const p of unique) {
+    levels.set(p, ctx.policy.resolveLevel(ctx.actor, p, nodeMap.get(p)?.frontmatter ?? {}));
+  }
+  return levels;
+}
+
+/** Inline `[text](/path)` body links compile to link edges with this type. */
+const MENTIONS = "mentions";
+
+/**
+ * Most incoming link entries `context` and `get_node` return inline. The
+ * full list is always available from `get_references(path, "incoming")`.
+ */
+const INCOMING_LINK_CAP = 20;
+
+type LinkDirection = "outgoing" | "incoming";
+
+interface LinkRuleOptions {
+  /** The actor's level on the node whose links are being listed. */
+  nodeLevel: AccessLevel;
+  /**
+   * Whether outgoing `mentions` may be listed at all. False when the
+   * node's body is in the same response — the mentions are already there.
+   */
+  outgoingMentions: boolean;
+  /** Collapse a `mentions` entry when a declared link to the same neighbour exists. */
+  dedupe: boolean;
+}
+
+/**
+ * Apply the MCP link-visibility rules to a list of link entries and return
+ * each surviving entry with the actor's level on its far endpoint.
+ *
+ * - The far endpoint must be at least `exists`.
+ * - A `mentions` edge is derived from its source's body, so it is visible
+ *   only to an actor who can read that body (≥ content on the source).
+ *   Outgoing mentions are additionally suppressed when `outgoingMentions`
+ *   is false (the body is already in the response).
+ * - With `dedupe`, a `mentions` entry is dropped when a declared link to
+ *   the same neighbour in the same direction is listed, and repeated
+ *   mentions of one neighbour collapse to the first. Declared links are
+ *   never dropped.
+ */
+async function applyLinkRules<T>(
+  ctx: BoundContext,
+  items: T[],
+  key: (item: T) => { path: string; linkType: string | null; direction: LinkDirection },
+  opts: LinkRuleOptions
+): Promise<Array<{ item: T; level: AccessLevel }>> {
+  const levels = await levelsFor(ctx, items.map((i) => key(i).path));
+  const nodeCanReadBody = accessLevelAtLeast(opts.nodeLevel, "content");
+
+  const visible: Array<{ item: T; level: AccessLevel }> = [];
+  for (const item of items) {
+    const { path: p, linkType, direction } = key(item);
+    const level = levels.get(p) ?? "none";
+    if (!accessLevelAtLeast(level, "exists")) continue;
+    if (linkType === MENTIONS) {
+      if (direction === "outgoing" && !(opts.outgoingMentions && nodeCanReadBody)) continue;
+      if (direction === "incoming" && !accessLevelAtLeast(level, "content")) continue;
+    }
+    visible.push({ item, level });
+  }
+  if (!opts.dedupe) return visible;
+
+  const declared = new Set<string>();
+  for (const v of visible) {
+    const k = key(v.item);
+    if (k.linkType !== MENTIONS) declared.add(`${k.direction}\u0000${k.path}`);
+  }
+  const mentioned = new Set<string>();
+  return visible.filter((v) => {
+    const k = key(v.item);
+    if (k.linkType !== MENTIONS) return true;
+    const pair = `${k.direction}\u0000${k.path}`;
+    if (declared.has(pair) || mentioned.has(pair)) return false;
+    mentioned.add(pair);
+    return true;
+  });
+}
+
+/**
+ * Cap an incoming list: declared links before mentions, then stable by
+ * neighbour path. Returns the kept entries and the pre-cap total.
+ */
+function capIncoming<T>(
+  items: T[],
+  key: (item: T) => { path: string; linkType: string | null }
+): { items: T[]; total: number } {
+  const rank = (t: T) => (key(t).linkType === MENTIONS ? 1 : 0);
+  const sorted = [...items].sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    const pa = key(a).path;
+    const pb = key(b).path;
+    return pa < pb ? -1 : pa > pb ? 1 : 0;
+  });
+  return { items: sorted.slice(0, INCOMING_LINK_CAP), total: items.length };
+}
+
+/**
+ * A context link entry: the neighbour's address and name plus the edge's
+ * own type and description. The neighbour's node description is omitted —
+ * it is one context() call away and repeating it per edge dominated
+ * response size on real graphs.
+ */
+function slimReference(r: RichReference): Omit<RichReference, "description"> {
+  return {
+    path: r.path,
+    name: r.name,
+    linkType: r.linkType,
+    linkDescription: r.linkDescription,
+    direction: r.direction,
+  };
+}
+
+/**
+ * Self-describing truncation markers for a capped incoming list. Returns
+ * `{ <prefix>Omitted, <prefix>More }` only when entries were cut, and an
+ * empty object otherwise so the fields are absent from the response.
+ */
+function truncationFields(
+  prefix: "incoming" | "referencedBy",
+  nodePath: string,
+  kept: number,
+  total: number
+): Record<string, number | string> {
+  if (total <= kept) return {};
+  const quoted = nodePath.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  return {
+    [`${prefix}Omitted`]: total - kept,
+    [`${prefix}More`]: `get_references('${quoted}', 'incoming')`,
+  };
+}
+
+/** Drop child descriptions the actor may not read (exists-level children). */
+async function shapeChildren<T extends { path: string; description: string }>(
+  ctx: BoundContext,
+  children: T[]
+): Promise<T[]> {
+  const levels = await levelsFor(ctx, children.map((c) => c.path));
+  return children.map((c) =>
+    accessLevelAtLeast(levels.get(c.path) ?? "none", "description") ? c : { ...c, description: "" }
+  );
+}
+
 function asTextResult(value: unknown): { content: Array<{ type: "text"; text: string }> } {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(stripNulls(value), null, 2) }],
@@ -170,7 +322,7 @@ export function registerReadOnlyTools(
 
   server.tool(
     "get_node",
-    "Returns a node's metadata, children, and links. Use depth to preview children. Names and descriptions at each level tell you whether to go deeper.",
+    "Returns a node's metadata, children, and links. Use depth to preview children. Names and descriptions at each level tell you whether to go deeper. links lists declared links plus inline body links (linkType 'mentions') when content is not included; with includeContent=true the inline links are in the content instead. referencedBy is capped at 20 (declared links first); referencedByTotal is the full count; when the list was cut, referencedByOmitted gives how many were left out and referencedByMore gives the exact get_references call for the complete list.",
     {
       path: z.string().describe("Path to the node (e.g. '/' or '/clients/acme')"),
       depth: z.number().optional().describe("How many levels of children to include"),
@@ -187,14 +339,36 @@ export function registerReadOnlyTools(
       const result = await resolveNode(ctx.store, nodePath, depth, wantContent);
       if (!result) return asTextResult(null);
 
-      // Filter children + links + backlinks by visibility.
-      result.children = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.children);
-      result.links = result.links.filter((l) =>
-        accessLevelAtLeast(ctx.policy.resolveLevel(ctx.actor, l.to), "exists")
+      // Filter children + links + backlinks by visibility. Outgoing
+      // mentions are listed only when the body is not in this response.
+      result.children = await shapeChildren(
+        ctx,
+        await filterReadable(ctx.store, ctx.policy, ctx.actor, result.children)
       );
-      result.referencedBy = result.referencedBy.filter((l) =>
-        accessLevelAtLeast(ctx.policy.resolveLevel(ctx.actor, l.to), "exists")
+      const linkKey = (dir: LinkDirection) => (l: { to: string; type: string | null }) => ({
+        path: l.to,
+        linkType: l.type,
+        direction: dir,
+      });
+      result.links = (
+        await applyLinkRules(ctx, result.links, linkKey("outgoing"), {
+          nodeLevel: level,
+          outgoingMentions: !wantContent,
+          dedupe: true,
+        })
+      ).map((v) => v.item);
+      const incoming = capIncoming(
+        (
+          await applyLinkRules(ctx, result.referencedBy, linkKey("incoming"), {
+            nodeLevel: level,
+            outgoingMentions: false,
+            dedupe: true,
+          })
+        ).map((v) => v.item),
+        linkKey("incoming")
       );
+      result.referencedBy = incoming.items;
+      let referencedByTotal = incoming.total;
 
       // Strip fields the actor's level doesn't permit.
       if (!accessLevelAtLeast(level, "description")) {
@@ -202,11 +376,23 @@ export function registerReadOnlyTools(
         result.children = [];
         result.links = [];
         result.referencedBy = [];
+        referencedByTotal = 0;
       }
       if (!accessLevelAtLeast(level, "content")) {
         result.content = null;
       }
-      return asTextResult(result);
+      const { referencedBy, ...rest } = result;
+      const { content, created, updated, author, ...head } = rest;
+      return asTextResult({
+        ...head,
+        referencedBy,
+        referencedByTotal,
+        ...truncationFields("referencedBy", nodePath, referencedBy.length, referencedByTotal),
+        content,
+        created,
+        updated,
+        author,
+      });
     }
   );
 
@@ -231,7 +417,7 @@ export function registerReadOnlyTools(
 
   server.tool(
     "context",
-    "Full node context in one call: content, children, outgoing links with target names, incoming backlinks with source names. Start at '/' and follow edges to discover answers. Companion documents (DESIGN, SKILL, AGENT, README, CLAUDE, AGENTS) are excluded by default; pass includeNonNavigable=true to surface them.",
+    "Full node context in one call: content, children, outgoing links, and incoming backlinks. Start at '/' and follow edges to discover answers. Each link entry gives the neighbour's path and name plus the edge's linkType and linkDescription; call context() on a path for the neighbour itself. Markdown links in content like [text](/some/path) use graph paths you can pass straight to context(); those inline links are not repeated in outgoing. incoming is capped at 20 (declared links first); incomingTotal is the full count; when the list was cut, incomingOmitted gives how many were left out and incomingMore gives the exact get_references call for the complete list. Companion documents (DESIGN, SKILL, AGENT, README, CLAUDE, AGENTS) are excluded by default; pass includeNonNavigable=true to surface them.",
     {
       path: z.string().describe("Path to the node"),
       includeNonNavigable: z
@@ -253,37 +439,84 @@ export function registerReadOnlyTools(
       });
       if (!result) return asTextResult(null);
 
-      result.children = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.children);
-      result.outgoing = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.outgoing);
-      result.incoming = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.incoming);
+      const children = await shapeChildren(
+        ctx,
+        await filterReadable(ctx.store, ctx.policy, ctx.actor, result.children)
+      );
+      const refKey = (r: Pick<RichReference, "path" | "linkType" | "direction">) => ({
+        path: r.path,
+        linkType: r.linkType,
+        direction: r.direction,
+      });
+      // The body is always in a context response (or withheld from the
+      // actor entirely), so outgoing mentions are never listed here.
+      const outgoing = (
+        await applyLinkRules(ctx, result.outgoing, refKey, {
+          nodeLevel: level,
+          outgoingMentions: false,
+          dedupe: true,
+        })
+      ).map((v) => slimReference(v.item));
+      const incoming = capIncoming(
+        (
+          await applyLinkRules(ctx, result.incoming, refKey, {
+            nodeLevel: level,
+            outgoingMentions: false,
+            dedupe: true,
+          })
+        ).map((v) => slimReference(v.item)),
+        refKey
+      );
 
-      if (!accessLevelAtLeast(level, "content")) {
-        (result as unknown as { content: string | null }).content = null;
-      }
-      if (!accessLevelAtLeast(level, "description")) {
-        result.description = "";
-        result.children = [];
-        result.outgoing = [];
-        result.incoming = [];
-      }
-      return asTextResult(result);
+      const canDescribe = accessLevelAtLeast(level, "description");
+      return asTextResult({
+        path: result.path,
+        name: result.name,
+        description: canDescribe ? result.description : "",
+        nodeType: result.nodeType,
+        depth: result.depth,
+        parent: result.parent,
+        content: accessLevelAtLeast(level, "content") ? result.content : null,
+        children: canDescribe ? children : [],
+        outgoing: canDescribe ? outgoing : [],
+        incoming: canDescribe ? incoming.items : [],
+        incomingTotal: canDescribe ? incoming.total : 0,
+        ...(canDescribe
+          ? truncationFields("incoming", nodePath, incoming.items.length, incoming.total)
+          : {}),
+        created: result.created,
+        updated: result.updated,
+        author: result.author,
+      });
     }
   );
 
   server.tool(
     "get_references",
-    "Returns typed link edges for a node — who owns what, what connects where. Direction: outgoing (default), incoming, or both.",
+    "Returns typed link edges for a node — who owns what, what connects where — with each neighbour's name and description. Uncapped: use it for the full incoming list when context() reports incomingTotal above what it listed. Direction: outgoing (default), incoming, or both.",
     {
       path: z.string().describe("Path to the node"),
       direction: z.enum(["outgoing", "incoming", "both"]).optional().describe("Which direction of links to return"),
     },
     async ({ path: nodePath, direction }) => {
-      const level = ctx.policy.resolveLevel(ctx.actor, nodePath);
+      const node = await ctx.store.getNode(nodePath);
+      const level = ctx.policy.resolveLevel(ctx.actor, nodePath, node?.frontmatter ?? {});
       if (!accessLevelAtLeast(level, "description")) return asTextResult([]);
 
       const refs = await resolveReferences(ctx.store, nodePath, direction ?? "outgoing");
-      const accessible = await filterReadable(ctx.store, ctx.policy, ctx.actor, refs);
-      return asTextResult(accessible);
+      const visible = await applyLinkRules(
+        ctx,
+        refs,
+        (r) => ({ path: r.path, linkType: r.linkType, direction: r.direction }),
+        { nodeLevel: level, outgoingMentions: true, dedupe: false }
+      );
+      // Far endpoints the actor sees only at `exists` keep path + name but
+      // not their description (matches REST's NodeReference shaping).
+      return asTextResult(
+        visible.map(({ item, level: farLevel }) =>
+          accessLevelAtLeast(farLevel, "description") ? item : { ...item, description: "" }
+        )
+      );
     }
   );
 
@@ -315,15 +548,36 @@ export function registerReadOnlyTools(
         .describe("Include non-navigable nodes (companion documents) as neighbors. Default false."),
     },
     async ({ path: nodePath, keyword, edgeType, includeNonNavigable }) => {
-      const level = ctx.policy.resolveLevel(ctx.actor, nodePath);
+      const node = await ctx.store.getNode(nodePath);
+      const level = ctx.policy.resolveLevel(ctx.actor, nodePath, node?.frontmatter ?? {});
       if (!accessLevelAtLeast(level, "description")) return asTextResult(null);
 
+      // Mentions are body-derived: an outgoing mention needs ≥ content on
+      // this node, an incoming one ≥ content on its source. Filter edges
+      // before resolveNavigate de-duplicates neighbours so a hidden
+      // mention never shadows a visible declared link.
+      const inEdges = await ctx.store.getEdges({ to: nodePath, type: "link" });
+      const sourceLevels = await levelsFor(ctx, inEdges.map((e) => e.from));
+      const nodeCanReadBody = accessLevelAtLeast(level, "content");
       const result = await resolveNavigate(ctx.store, nodePath, keyword, edgeType, {
         includeNonNavigable: includeNonNavigable ?? false,
+        edgeFilter: (edge, relation) => {
+          if (edge.linkType !== MENTIONS) return true;
+          if (relation === "outgoing") return nodeCanReadBody;
+          return accessLevelAtLeast(sourceLevels.get(edge.from) ?? "none", "content");
+        },
       });
       if (!result) return asTextResult(null);
 
-      result.neighbors = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.neighbors);
+      const readable = await filterReadable(ctx.store, ctx.policy, ctx.actor, result.neighbors);
+      const levels = await levelsFor(ctx, readable.map((n) => n.path));
+      // Linked neighbours carry the edge's description, not the neighbour's
+      // own; children keep theirs (unless the actor sees them only at exists).
+      result.neighbors = readable.map((n) =>
+        n.relation === "child" && accessLevelAtLeast(levels.get(n.path) ?? "none", "description")
+          ? n
+          : { ...n, description: "" }
+      );
       return asTextResult(result);
     }
   );

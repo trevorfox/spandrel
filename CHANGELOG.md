@@ -4,9 +4,21 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+Slimmer MCP link entries. Link lists were 33–70% of `context()` output on real graphs, mostly the neighbour's full description repeated in every outgoing/incoming entry plus inline body links duplicated as `mentions` edges. MCP read tools now shape link lists for the reader; relationship information (path, name, link type, link description, direction) is unchanged. REST response shapes are unchanged.
+
+### Changed (breaking for MCP consumers)
+
+- **`context` link entries drop the neighbour's `description`.** Each `outgoing` / `incoming` entry is now `{ path, name, linkType, linkDescription, direction }`. Call `context()` on the path for the neighbour itself, or `get_references()` for link detail with neighbour descriptions. `navigate` likewise drops the neighbour description on linked (non-child) neighbours; child entries keep theirs.
+- **Outgoing `mentions` follow the body.** Inline `[text](/path)` links are listed as outgoing entries only when the actor can read the body (≥ `content`) and the body is not in the same response: never in `context`, and in `get_node` only without `includeContent`. Incoming mentions require ≥ `content` on the source node (they are derived from its body). The access rule also applies to `get_references` and `navigate`.
+- **Declared links take precedence over mentions.** In `context` and `get_node`, a `mentions` entry is dropped when a declared link to the same neighbour in the same direction is listed; repeated mentions of one neighbour collapse to one. Declared links are never dropped. `get_references` still lists every visible edge.
+- **Incoming lists are capped at 20.** `context.incoming` and `get_node.referencedBy` order declared links before mentions, then by path, and keep the first 20. New `incomingTotal` / `referencedByTotal` fields carry the full count. Only when the list was cut, `incomingOmitted` / `referencedByOmitted` give the number left out and `incomingMore` / `referencedByMore` give the exact follow-up call (e.g. `get_references('/people/jane', 'incoming')`); these fields are absent otherwise. All counts are taken after access filtering and dedupe. `get_references(path, "incoming")` remains uncapped.
+- **Tool descriptions and server instructions.** `context` now says markdown links in `content` are graph paths you can pass to `context()` and documents the incoming cap; `get_node` and `get_references` document the mentions rule and the cap. The server instructions no longer claim search matches "node text only, not edges" — search also matches link types and link descriptions.
+- `resolveNavigate` (`src/graph-ops.ts`) accepts an optional `edgeFilter` in its options. Additive; existing callers are unaffected.
+
 ### Fixed
 
 - **Security: keyword search no longer exposes body text or hidden link endpoints below `content` access.** Previously the MCP `search` tool, `runKeywordSearch`, and REST `GET /search` matched every node's body and only checked that the actor held `description` on the result, so a description-only actor received ~100-character body snippets and could use hits as an oracle for whether a page's body contained a term. Link-metadata matches also carried a snippet naming both endpoints, attached to whichever endpoint was visible, which could reveal the path of an endpoint the actor could not see. Search now gates each match source: results need `description`; body matches and snippets need `content`; link-metadata matches need `description` on the result node and at least `exists` on the far endpoint (the rule `context`, `get_references`, and REST Node JSON already use to list a link). The gating lives in `resolveSearch`, shared by MCP and REST.
+- **Exists-level description leak on MCP.** `get_references` returned a far endpoint's `description` when the actor could see that endpoint only at `exists`; `context`, `get_node`, and `navigate` did the same for exists-level children and neighbours. MCP now omits the description at `exists`, matching REST's `NodeReference` shaping. `get_references` and `navigate` also now pass the node's frontmatter when resolving the actor's level on the requested node, so metadata deny rules apply there.
 
 ### Added
 

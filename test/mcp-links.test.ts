@@ -1,0 +1,376 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { compile } from "../src/compiler/compiler.js";
+import { AccessPolicy } from "../src/access/policy.js";
+import type { Actor } from "../src/access/types.js";
+import type { GraphStore } from "../src/storage/graph-store.js";
+import { buildInstructions, createMcpServer } from "../src/server/mcp.js";
+import { shapeNodeAsJson } from "../src/rest/shape.js";
+import { createTempDir, writeIndex } from "./test-helpers.js";
+
+/**
+ * Link-entry shaping on the MCP read tools: neighbour descriptions are not
+ * repeated in context/navigate link entries, body-derived `mentions` edges
+ * follow the body's access and presence, typed+mention duplicates collapse,
+ * incoming lists are capped, and exists-level endpoints never leak a
+ * description.
+ */
+
+const policy = new AccessPolicy({
+  roles: {
+    admin: { members: ["admin@example.com"] },
+    desc: {},
+    clientsContent: {},
+    descOther: {},
+    secretExists: {},
+    public: { default: true },
+  },
+  policies: {
+    admin: { paths: ["/**"], access_level: "traverse", operations: ["read"] },
+    // Description everywhere except /secret.
+    desc: {
+      paths: ["/", "/clients/**", "/projects/**", "/people/**", "/hub", "/fans/**"],
+      access_level: "description",
+      operations: ["read"],
+    },
+    // Content on /clients only; description on the rest; exists on /secret.
+    clientsContent: { paths: ["/clients/**"], access_level: "content", operations: ["read"] },
+    descOther: {
+      paths: ["/", "/projects/**", "/people/**"],
+      access_level: "description",
+      operations: ["read"],
+    },
+    secretExists: { paths: ["/secret/**"], access_level: "exists", operations: ["read"] },
+    public: { paths: [], access_level: "none", operations: [] },
+  },
+});
+
+const ADMIN: Actor = { tier: "authenticated", id: "admin@example.com" };
+const DESC_ONLY: Actor = { tier: "authenticated", roles: ["desc", "secretExists"] };
+const CLIENTS_CONTENT: Actor = {
+  tier: "authenticated",
+  roles: ["clientsContent", "descOther", "secretExists"],
+};
+
+type Entry = Record<string, unknown> & { path: string; linkType?: string };
+
+async function connect(store: GraphStore, actor: Actor): Promise<Client> {
+  const server = await createMcpServer({ store, policy, actor });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "links-test", version: "1.0.0" });
+  await Promise.all([client.connect(ct), server.connect(st)]);
+  return client;
+}
+
+async function call(client: Client, name: string, args: Record<string, unknown>) {
+  const result = await client.callTool({ name, arguments: args });
+  const text = (result.content as Array<{ type: string; text: string }>)[0].text;
+  return JSON.parse(text);
+}
+
+describe("MCP — link entry shaping", () => {
+  let root: string;
+  let store: GraphStore;
+  let admin: Client;
+  let descOnly: Client;
+  let clientsContent: Client;
+
+  beforeAll(async () => {
+    root = createTempDir();
+    writeIndex(root, { name: "Root", description: "The root" }, "Welcome.");
+    writeIndex(path.join(root, "clients"), { name: "Clients", description: "All clients" });
+    writeIndex(
+      path.join(root, "clients", "acme"),
+      {
+        name: "Acme Corp",
+        description: "Acme long neighbour description",
+        links: [{ to: "/projects/alpha", type: "project", description: "Main engagement" }],
+      },
+      "Acme works on [Alpha](/projects/alpha) and [Beta](/projects/beta)."
+    );
+    writeIndex(path.join(root, "projects"), { name: "Projects", description: "All projects" });
+    writeIndex(
+      path.join(root, "projects", "alpha"),
+      {
+        name: "Alpha",
+        description: "Alpha long neighbour description",
+        links: [{ to: "/clients/acme", type: "client", description: "Owning client" }],
+      },
+      "Alpha is for [Acme](/clients/acme)."
+    );
+    writeIndex(path.join(root, "projects", "beta"), {
+      name: "Beta",
+      description: "Beta long neighbour description",
+    });
+    writeIndex(path.join(root, "people"), { name: "People", description: "All people" });
+    writeIndex(
+      path.join(root, "people", "jane"),
+      { name: "Jane", description: "Jane long neighbour description" },
+      "Jane works with [Acme](/clients/acme)."
+    );
+    writeIndex(path.join(root, "secret"), { name: "Secret", description: "Secret area" });
+    writeIndex(
+      path.join(root, "secret", "hidden"),
+      {
+        name: "Hidden",
+        description: "TOP SECRET description",
+        links: [{ to: "/clients/acme", type: "watches", description: "Watch target" }],
+      },
+      "Also mentions [Acme](/clients/acme)."
+    );
+
+    // Hub with 25 incoming: fans f01..f03 mention it in the body only,
+    // f04..f25 declare a typed link.
+    writeIndex(path.join(root, "hub"), { name: "Hub", description: "Hub node" });
+    writeIndex(path.join(root, "fans"), { name: "Fans", description: "Fans" });
+    for (let i = 1; i <= 25; i++) {
+      const id = `f${String(i).padStart(2, "0")}`;
+      if (i <= 3) {
+        writeIndex(path.join(root, "fans", id), { name: id, description: `${id} desc` }, "See [Hub](/hub).");
+      } else {
+        writeIndex(path.join(root, "fans", id), {
+          name: id,
+          description: `${id} desc`,
+          links: [{ to: "/hub", type: "fan_of", description: "Follows the hub" }],
+        });
+      }
+    }
+
+    store = await compile(root);
+    admin = await connect(store, ADMIN);
+    descOnly = await connect(store, DESC_ONLY);
+    clientsContent = await connect(store, CLIENTS_CONTENT);
+  });
+
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // --- context ----------------------------------------------------------
+
+  it("context link entries carry no neighbour description", async () => {
+    const ctx = await call(admin, "context", { path: "/clients/acme" });
+    const entries: Entry[] = [...ctx.outgoing, ...ctx.incoming];
+    expect(entries.length).toBeGreaterThan(0);
+    for (const e of entries) {
+      expect(e.description).toBeUndefined();
+      expect(e.name).toBeDefined();
+      expect(e.direction).toBeDefined();
+    }
+    const alpha = ctx.outgoing.find((e: Entry) => e.path === "/projects/alpha");
+    expect(alpha).toEqual({
+      path: "/projects/alpha",
+      name: "Alpha",
+      linkType: "project",
+      linkDescription: "Main engagement",
+      direction: "outgoing",
+    });
+    // Children keep their descriptions.
+    const root = await call(admin, "context", { path: "/" });
+    expect(root.children.find((c: Entry) => c.path === "/clients").description).toBe("All clients");
+  });
+
+  it("context never lists outgoing mentions (the body is in the response)", async () => {
+    const ctx = await call(admin, "context", { path: "/clients/acme" });
+    expect(ctx.outgoing.some((e: Entry) => e.linkType === "mentions")).toBe(false);
+    expect(ctx.outgoing.map((e: Entry) => e.path)).toEqual(["/projects/alpha"]);
+  });
+
+  it("context keeps incoming mentions and dedupes typed+mention pairs", async () => {
+    const ctx = await call(admin, "context", { path: "/clients/acme" });
+    const fromAlpha = ctx.incoming.filter((e: Entry) => e.path === "/projects/alpha");
+    expect(fromAlpha).toHaveLength(1);
+    expect(fromAlpha[0].linkType).toBe("client");
+    const fromSecret = ctx.incoming.filter((e: Entry) => e.path === "/secret/hidden");
+    expect(fromSecret).toHaveLength(1);
+    expect(fromSecret[0].linkType).toBe("watches");
+    const fromJane = ctx.incoming.filter((e: Entry) => e.path === "/people/jane");
+    expect(fromJane).toHaveLength(1);
+    expect(fromJane[0].linkType).toBe("mentions");
+  });
+
+  it("context hides incoming mentions whose source the actor cannot read at content", async () => {
+    const ctx = await call(clientsContent, "context", { path: "/clients/acme" });
+    // jane is description-only for this actor → her body mention is hidden.
+    expect(ctx.incoming.some((e: Entry) => e.path === "/people/jane")).toBe(false);
+    // typed links still show.
+    expect(ctx.incoming.some((e: Entry) => e.path === "/projects/alpha" && e.linkType === "client")).toBe(true);
+    expect(ctx.incoming.some((e: Entry) => e.path === "/secret/hidden" && e.linkType === "watches")).toBe(true);
+    expect(ctx.incoming.some((e: Entry) => e.linkType === "mentions")).toBe(false);
+  });
+
+  it("context caps incoming at 20, typed before mentions, stable by path, with a total", async () => {
+    const ctx = await call(admin, "context", { path: "/hub" });
+    expect(ctx.incoming).toHaveLength(20);
+    expect(ctx.incomingTotal).toBe(25);
+    const paths = ctx.incoming.map((e: Entry) => e.path);
+    const expected = Array.from({ length: 20 }, (_, i) => `/fans/f${String(i + 4).padStart(2, "0")}`);
+    expect(paths).toEqual(expected);
+    expect(ctx.incoming.every((e: Entry) => e.linkType === "fan_of")).toBe(true);
+  });
+
+  it("context reports incomingTotal even when not truncated, without omission fields", async () => {
+    const ctx = await call(admin, "context", { path: "/clients/acme" });
+    expect(ctx.incomingTotal).toBe(ctx.incoming.length);
+    expect("incomingOmitted" in ctx).toBe(false);
+    expect("incomingMore" in ctx).toBe(false);
+  });
+
+  it("context marks a cut incoming list with incomingOmitted and incomingMore", async () => {
+    const ctx = await call(admin, "context", { path: "/hub" });
+    expect(ctx.incomingOmitted).toBe(5);
+    expect(ctx.incomingMore).toBe("get_references('/hub', 'incoming')");
+  });
+
+  it("incoming omission counts are taken after access filtering", async () => {
+    // descOnly cannot read the fans' bodies, so the 3 incoming mentions are
+    // hidden: 22 visible typed links, 20 shown, 2 omitted.
+    const ctx = await call(descOnly, "context", { path: "/hub" });
+    expect(ctx.incomingTotal).toBe(22);
+    expect(ctx.incoming).toHaveLength(20);
+    expect(ctx.incomingOmitted).toBe(2);
+    const node = await call(descOnly, "get_node", { path: "/hub" });
+    expect(node.referencedByTotal).toBe(22);
+    expect(node.referencedByOmitted).toBe(2);
+  });
+
+  // --- get_node ---------------------------------------------------------
+
+  it("get_node lists outgoing mentions when content is not included and actor ≥ content", async () => {
+    const node = await call(admin, "get_node", { path: "/clients/acme" });
+    const beta = node.links.filter((l: { to: string }) => l.to === "/projects/beta");
+    expect(beta).toHaveLength(1);
+    expect(beta[0].type).toBe("mentions");
+    // Alpha has both typed and mention — only the typed link is listed.
+    const alpha = node.links.filter((l: { to: string }) => l.to === "/projects/alpha");
+    expect(alpha).toHaveLength(1);
+    expect(alpha[0].type).toBe("project");
+  });
+
+  it("get_node omits outgoing mentions when the body is included", async () => {
+    const node = await call(admin, "get_node", { path: "/clients/acme", includeContent: true });
+    expect(node.content).toContain("Beta");
+    expect(node.links.some((l: { type: string }) => l.type === "mentions")).toBe(false);
+    expect(node.links.map((l: { to: string }) => l.to)).toEqual(["/projects/alpha"]);
+  });
+
+  it("get_node omits outgoing mentions below content access", async () => {
+    const node = await call(descOnly, "get_node", { path: "/clients/acme" });
+    expect(node.links.some((l: { type: string }) => l.type === "mentions")).toBe(false);
+    expect(node.links.map((l: { to: string }) => l.to)).toEqual(["/projects/alpha"]);
+  });
+
+  it("get_node lists outgoing mentions for a content-level actor", async () => {
+    const node = await call(clientsContent, "get_node", { path: "/clients/acme" });
+    expect(node.links.some((l: { to: string; type: string }) => l.to === "/projects/beta" && l.type === "mentions")).toBe(true);
+  });
+
+  it("get_node hides incoming mentions below content on the source", async () => {
+    const node = await call(clientsContent, "get_node", { path: "/clients/acme" });
+    const from = node.referencedBy.map((l: { to: string }) => l.to);
+    expect(from).not.toContain("/people/jane");
+    expect(from).toContain("/projects/alpha");
+    expect(node.referencedBy.some((l: { type: string }) => l.type === "mentions")).toBe(false);
+  });
+
+  it("get_node caps referencedBy at 20 with a total", async () => {
+    const node = await call(admin, "get_node", { path: "/hub" });
+    expect(node.referencedBy).toHaveLength(20);
+    expect(node.referencedByTotal).toBe(25);
+    expect(node.referencedBy[0].to).toBe("/fans/f04");
+    expect(node.referencedByOmitted).toBe(5);
+    expect(node.referencedByMore).toBe("get_references('/hub', 'incoming')");
+  });
+
+  it("get_node omits referencedByOmitted/More when nothing was cut", async () => {
+    const node = await call(admin, "get_node", { path: "/clients/acme" });
+    expect(node.referencedByTotal).toBe(node.referencedBy.length);
+    expect("referencedByOmitted" in node).toBe(false);
+    expect("referencedByMore" in node).toBe(false);
+  });
+
+  // --- get_references ---------------------------------------------------
+
+  it("get_references keeps full neighbour descriptions for readable endpoints", async () => {
+    const refs = await call(admin, "get_references", { path: "/clients/acme", direction: "outgoing" });
+    const alpha = refs.find((r: Entry) => r.path === "/projects/alpha" && r.linkType === "project");
+    expect(alpha.description).toBe("Alpha long neighbour description");
+  });
+
+  it("get_references is uncapped", async () => {
+    const refs = await call(admin, "get_references", { path: "/hub", direction: "incoming" });
+    expect(refs).toHaveLength(25);
+  });
+
+  it("get_references strips the description of an exists-level endpoint", async () => {
+    const refs = await call(descOnly, "get_references", { path: "/clients/acme", direction: "incoming" });
+    const hidden = refs.find((r: Entry) => r.path === "/secret/hidden");
+    expect(hidden).toBeDefined();
+    expect(hidden.name).toBe("Hidden");
+    expect(hidden.description).toBeUndefined();
+    expect(JSON.stringify(refs)).not.toContain("TOP SECRET");
+  });
+
+  it("get_references hides mentions below content access (both directions)", async () => {
+    const out = await call(descOnly, "get_references", { path: "/clients/acme", direction: "outgoing" });
+    expect(out.some((r: Entry) => r.linkType === "mentions")).toBe(false);
+    const inc = await call(descOnly, "get_references", { path: "/clients/acme", direction: "incoming" });
+    expect(inc.some((r: Entry) => r.linkType === "mentions")).toBe(false);
+
+    const adminOut = await call(admin, "get_references", { path: "/clients/acme", direction: "outgoing" });
+    expect(adminOut.some((r: Entry) => r.path === "/projects/beta" && r.linkType === "mentions")).toBe(true);
+    const adminIn = await call(admin, "get_references", { path: "/clients/acme", direction: "incoming" });
+    expect(adminIn.some((r: Entry) => r.path === "/people/jane" && r.linkType === "mentions")).toBe(true);
+  });
+
+  // --- navigate ---------------------------------------------------------
+
+  it("navigate drops neighbour descriptions on linked nodes but keeps them on children", async () => {
+    const nav = await call(admin, "navigate", { path: "/clients/acme" });
+    const linked = nav.neighbors.filter((n: { relation: string }) => n.relation !== "child");
+    expect(linked.length).toBeGreaterThan(0);
+    for (const n of linked) expect(n.description).toBeUndefined();
+
+    const rootNav = await call(admin, "navigate", { path: "/" });
+    const clients = rootNav.neighbors.find((n: Entry) => n.path === "/clients");
+    expect(clients.description).toBe("All clients");
+  });
+
+  it("navigate hides mentions below content access", async () => {
+    const nav = await call(descOnly, "navigate", { path: "/clients/acme" });
+    expect(nav.neighbors.some((n: Entry) => n.linkType === "mentions")).toBe(false);
+    // Typed incoming from /projects/alpha must survive even though the
+    // outgoing mention to the same node was filtered.
+    expect(nav.neighbors.some((n: Entry) => n.path === "/projects/alpha")).toBe(true);
+  });
+
+  // --- instructions -----------------------------------------------------
+
+  it("instructions describe search as matching link metadata too", async () => {
+    const instructions = await buildInstructions(store);
+    expect(instructions).not.toContain("Search matches node text only, not edges");
+  });
+
+  // --- REST unchanged ---------------------------------------------------
+
+  it("REST node JSON still carries mentions and neighbour descriptions", async () => {
+    const json = await shapeNodeAsJson(store, policy, ADMIN, "/clients/acme");
+    expect(json).not.toBeNull();
+    const outgoing = json!.outgoing!;
+    expect(outgoing.map((r) => [r.path, r.linkType])).toEqual([
+      ["/projects/alpha", "project"],
+      ["/projects/alpha", "mentions"],
+      ["/projects/beta", "mentions"],
+    ]);
+    expect(outgoing[0].description).toBe("Alpha long neighbour description");
+    expect(json!.incoming!.length).toBe(5);
+
+    const restricted = await shapeNodeAsJson(store, policy, DESC_ONLY, "/clients/acme");
+    const hidden = restricted!.incoming!.filter((r) => r.path === "/secret/hidden");
+    expect(hidden).toHaveLength(2);
+    expect(hidden.every((r) => r.description === undefined && r.name === "Hidden")).toBe(true);
+  });
+});

@@ -20,8 +20,8 @@ Read-only (registered for every server):
 
 - **get_node** — read a node with optional depth and content
 - **get_content** — return the markdown body
-- **context** — full node context: content, children, outgoing, incoming
-- **get_references** — typed link edges for a node, optionally filtered by direction
+- **context** — full node context: content, children, outgoing, incoming (capped at 20, with `incomingTotal`, plus `incomingOmitted` / `incomingMore` when cut)
+- **get_references** — typed link edges for a node, optionally filtered by direction; uncapped, with neighbour descriptions
 - **search** — keyword search across node text and edge metadata, gated per match source: results need `description` on the node, body matches and body snippets need `content`, and link-metadata matches need the far endpoint at `exists` or higher (the same rule `context` and `get_references` use to list a link). The gating lives in `resolveSearch` (`src/graph-ops.ts`) so MCP and REST cannot drift
 - **navigate** — filtered one-hop traversal
 - **get_graph** — dump nodes and edges in a subtree
@@ -62,6 +62,18 @@ How response formatting affects agent performance, informed by retrieval and con
 **Position matters.** Items in the middle of a long list receive less attention than items at the beginning or end (the "lost in the middle" effect). When ordering matters — search results, ranked recommendations — put the most relevant items first. For unordered listings like the tree, alphabetical or structural ordering is fine since the agent scans by path, not position.
 
 **One call per orientation.** An agent's first interaction with the graph should fully orient it. Multi-hop discovery (call root → pick a child → call that → pick again) wastes tool calls on navigation boilerplate and pollutes the agent's context with intermediate results it won't need again. The root context response should make a second orientation call unnecessary.
+
+### Link entries
+
+Link lists are the largest part of most node reads, so the MCP read tools shape them for the reader rather than repeating graph data:
+
+- **Neighbour descriptions are not repeated.** `context` outgoing/incoming entries carry `path`, `name`, `linkType`, `linkDescription`, `direction` — not the neighbour node's own `description`. `navigate` drops the neighbour description on linked (non-child) neighbours. The edge's `linkDescription` is what tells an agent whether to follow it; the neighbour's description is one `context()` call away. Child listings keep their descriptions (they are this node's own outline). `get_references` is the explicit link-detail tool and keeps neighbour descriptions.
+- **Mentions belong to the body.** Inline `[text](/path)` links compile to `mentions` edges whose description is the anchor text. An outgoing mention is listed only when the actor can read the body (≥ `content`) *and* the body is not in the same response — so `context` never lists outgoing mentions, and `get_node` lists them only without `includeContent`. An incoming mention is derived from the source's body, so it needs ≥ `content` on the source. The same access rule applies in `get_references` and `navigate`.
+- **Declared links win over mentions.** When a node both declares a link to a neighbour and mentions it inline, `context` and `get_node` list only the declared link (repeated mentions of one neighbour collapse too). Declared links are never dropped. `get_references` lists every visible edge.
+- **Incoming is capped.** `context.incoming` and `get_node.referencedBy` hold at most 20 entries — declared links before mentions, then by neighbour path — with `incomingTotal` / `referencedByTotal` giving the full count. Only when entries were cut, the response also carries `incomingOmitted` / `referencedByOmitted` (how many were left out) and `incomingMore` / `referencedByMore` (the exact follow-up call, e.g. `get_references('/people/jane', 'incoming')`), so the truncation explains itself without the tool description. Counts are taken after access filtering and dedupe. `get_references(path, "incoming")` is uncapped.
+- **Exists-level endpoints keep path and name only.** A neighbour the actor sees only at `exists` never contributes its description (to link entries, child listings, or navigate neighbours), matching REST's `NodeReference` shaping.
+
+These rules are MCP-side shaping in `src/server/mcp.ts`; the `graph-ops` helpers still return full data and REST output is unchanged.
 
 ### MCP vs REST hygiene divergence
 
