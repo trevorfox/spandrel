@@ -4,6 +4,10 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-16
+
+Access fixes, leaner MCP responses, and experimental guided traversal. Keyword search, `navigate`, `get_references`, REST, and `publish` no longer reveal body text, inline-link text, or the descriptions of nodes a reader can see only at `exists`. `spandrel dev` now listens on `127.0.0.1` by default. MCP link entries drop repeated neighbour descriptions, which cuts `context()` output 20–47% on real graphs; MCP consumers and custom `AccessPolicy` implementations should read the breaking notes below. The opt-in `collect_context` tool (`spandrel mcp --jev`) is new and experimental.
+
 Slimmer MCP link entries. Link lists were 33–70% of `context()` output on real graphs, mostly the neighbour's full description repeated in every outgoing/incoming entry plus inline body links duplicated as `mentions` edges. MCP read tools now shape link lists for the reader; relationship information (path, name, link type, link description, direction) is unchanged. REST keeps its link-entry shape; its responses change only through the access fixes below (body-derived mentions need `content`, exists-level nodes are path + name, child path lists drop hidden paths).
 
 ### Breaking for custom AccessPolicy implementations
