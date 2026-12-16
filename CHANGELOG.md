@@ -4,6 +4,14 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **Security: keyword search no longer exposes body text or hidden link endpoints below `content` access.** Previously the MCP `search` tool, `runKeywordSearch`, and REST `GET /search` matched every node's body and only checked that the actor held `description` on the result, so a description-only actor received ~100-character body snippets and could use hits as an oracle for whether a page's body contained a term. Link-metadata matches also carried a snippet naming both endpoints, attached to whichever endpoint was visible, which could reveal the path of an endpoint the actor could not see. Search now gates each match source: results need `description`; body matches and snippets need `content`; link-metadata matches need `description` on the result node and at least `exists` on the far endpoint (the rule `context`, `get_references`, and REST Node JSON already use to list a link). The gating lives in `resolveSearch`, shared by MCP and REST.
+
+### Added
+
+- **`resolveSearch` gains an optional `access` argument** (`{ policy, actor }`, exported type `SearchAccess`). Existing three-argument calls behave as before (ungated); wire-facing callers must pass it.
+
 ## [0.13.0] — 2026-05-26
 
 Orphan-detection release. `spandrel audit` now surfaces `orphan_node` findings — nodes with zero inbound typed links: Things that were authored but never wired into the graph, reachable only by walking the tree (an agent following typed edges would never arrive there). Detection reuses the in-degree map the audit pass already computes (typed `link` edges only; containment and `authored_by` are excluded). Navigation roots are exempt — the graph root and depth-1 collection-index nodes are legitimate entry points reached from root. Additive — an advisory finding on the existing audit surface; no new command and no existing surfaces changed.

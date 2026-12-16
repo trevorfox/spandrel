@@ -156,6 +156,8 @@ import {
 import { nodeHref } from "spandrel/rest/shape.js";
 ```
 
+> **Unreleased:** `resolveSearch(store, query, scopePath?, access?)` gains an optional fourth argument `{ policy, actor }` (type `SearchAccess`). When supplied, matching is access-gated: results need `description`, body matches and snippets need `content`, and link-metadata matches need the far endpoint at `exists` or higher. Omitting it keeps the previous ungated behaviour, which is only safe for trusted in-process callers; anything serving results over a wire must pass it. `runKeywordSearch` keeps its signature and now passes `{ policy, actor }` through.
+
 > **0.4.10 change:** `runConformanceTests` and `runAccessPolicyConformance` are removed from the top-level barrel (they were dragging vitest into consumer runtimes). Import them from `spandrel/storage/conformance.js` and `spandrel/access/conformance.js` respectively in your test files.
 
 ### Web viewer
