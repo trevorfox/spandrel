@@ -107,9 +107,8 @@ start_dev_server() {
 
   # Wait for server to be ready
   for i in {1..30}; do
-    if curl -s http://127.0.0.1:4000/graphql -X POST \
-      -H "Content-Type: application/json" \
-      -d '{"query":"{ node(path:\"/\") { name } }"}' > /dev/null 2>&1; then
+    # Probe a real REST route: the viewer answers unknown paths with 200
+    if curl -sf http://127.0.0.1:4000/node/ > /dev/null 2>&1; then
       echo "Dev server ready (PID $DEV_PID)"
       return 0
     fi
