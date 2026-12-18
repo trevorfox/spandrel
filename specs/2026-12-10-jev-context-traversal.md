@@ -449,3 +449,17 @@ The three strategies are within run-to-run noise of each other. Scan costs about
 What the call logs show about the remaining fan-out: it is not caused by incomplete packs. Scan inspects every node, yet on `negative-european-healthcare` the agent still runs 3–4 keyword searches ("health", "medical", "Europe") to confirm the negative, and on `seo-patterns-deployed` it opens each pattern or calls `get_references` on it to find where it was used. The pack states which nodes matched, but not, per node, the incoming typed links that answer "where is it used".
 
 **Decision (2026-12-16):** the scan and semantic-seed strategies were removed (commit history keeps them); neither beat the walk, and each adds a flag, code, and cost. Tuning stops here: the remaining idea (grouping incoming typed links per packed node) was suggested by a single benchmark task and would need held-out tasks to avoid fitting the test. `collect_context` ships as experimental at the measured level: equal quality, about a quarter fewer calls on the agency graph, about 60% fewer on the reference fixture.
+
+**2026-12-18, grouped incoming links and first-call wording.** Sonnet 5.5 answering and judging, graph tools only, 3 runs per task. Eight new held-out "where is X used" tasks were written before the change existed, against counts read from the compiled graphs: 5 on a product-positioning graph and 3 on the agency graph, covering complete lists, lists over the 15-link cap, and a negative. Those task sets name client data, so they are kept out of this repository. Arms: A standard tools; B 0.14.0 pack (flat `edges`); C incoming links grouped on each packed node (`nodes[].incoming`); D = C plus the first-call tool description and server instructions. "F" means the agent was told its first call must be `collect_context` (`SPANDREL_FIDELITY_JEV_FIRST=1`).
+
+| Comparison | Runs per arm | Score | Calls per task | `get_references` per task |
+|---|---|---|---|---|
+| Held-out, pack shape: BF vs CF | 24 | 0.72 vs 0.79 | 3.1 vs 2.8 | 0.92 vs 1.04 |
+| Held-out, tool vs none: A vs BF | 24 | 0.58 vs 0.72 | 4.5 vs 3.1 | 0.88 vs 0.92 |
+| Agency graph (10 tasks): B vs C vs D | 30 | judge 8.37 / 8.64 / 8.35 | 6.5 / 5.4 / 3.5 | 0.87 / 0.57 / 0.67 |
+
+What this supports:
+
+- Grouping incoming links does not reduce `get_references` calls; agents make about one either way. It is size-neutral (same packs within 5% on 7 replayed goals), passed every hard gate when the pack was used (24/24 vs 22/24), and scored slightly higher. It ships as a clearer shape, not a measured saving.
+- Adoption was the larger gap. With the 0.14.0 wording the agent called `collect_context` in 13 of 54 unprompted runs (0 of 24 held-out); with D's wording, 51 of 54. On the agency graph that cut calls 47% against B and tokens 10%, at equal judge scores. On the held-out tasks D used fewer calls than A (4.3 vs 4.5) but more tokens (234k vs 155k), and kept checking the pack where the forced arm, told to use the pack first, did not (2.8 calls).
+- Two hard gates failed correct answers and were replaced: `acme-account-lead` rejected any mention of Rahim, which the richer pack made the agent cite as Globex's lead (now a judged signal), and `seo-patterns-deployed` required "SEO Analysis Routine" after the graph renamed the node to "Analysis routine".

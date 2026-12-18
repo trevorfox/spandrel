@@ -50,10 +50,15 @@ function buildSystemPrompt(traverser: TraverserMode, runner: RunnerKind = "claud
     traverser === "jev"
       ? "collect_context, search, context, get_node, get_content, navigate, get_references, get_graph, get_history"
       : "search, context, get_node, get_content, navigate, get_references, get_graph, get_history";
+  // SPANDREL_FIDELITY_JEV_FIRST=1 makes the first call collect_context, so an
+  // A/B of the pack's shape is not diluted by runs that never open a pack.
+  const jevFirst = process.env.SPANDREL_FIDELITY_JEV_FIRST === "1";
   const jevHint =
-    traverser === "jev"
-      ? "\nPrefer collect_context(start, goal) once you know where to start so you can gather a grounded context pack in one call; check runnerUps and coverage, and fall back to get_content, navigate, or search only if needed.\n"
-      : "";
+    traverser !== "jev"
+      ? ""
+      : jevFirst
+        ? "\nYour first call must be collect_context(start, goal). Then use the pack: check runnerUps and coverage, and call other tools only for what the pack does not answer.\n"
+        : "\nPrefer collect_context(start, goal) once you know where to start so you can gather a grounded context pack in one call; check runnerUps and coverage, and fall back to get_content, navigate, or search only if needed.\n";
   const serverScope =
     runner === "agy"
       ? `You MUST ONLY use the "${AGY_MCP_SERVER_NAME}" MCP server (never use any other MCP server, shell commands, or local files). `

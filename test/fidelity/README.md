@@ -49,6 +49,7 @@ Flags:
 - `--model <name>` / `--judge-model <name>` — override the task set's models.
 - `--traverser standard|jev` — `jev` enables `collect_context` in the MCP server under test. Requires `TYPESAFE_API_KEY` and sends graph content to the TypeSafe API. Defaults to `standard`.
 - `--jev-model <name>` — override the Jev model.
+- `SPANDREL_FIDELITY_JEV_FIRST=1` (environment) — with `--traverser jev`, tells the agent its first call must be `collect_context`. Use it to compare pack shapes: otherwise runs where the agent never opens a pack dilute the difference.
 - `--verbose` — pipe subprocess stderr to this process's stderr.
 
 To compare the two modes, run the same task set twice, changing only `--traverser`, and write each to its own `--report`.

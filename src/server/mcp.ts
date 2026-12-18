@@ -80,15 +80,17 @@ export async function buildInstructions(
     ? `\nCollections: ${collections.join(", ")}.`
     : "";
 
-  const collectContextLine = opts?.hasCollectContext
-    ? `\n- When you know where to start (e.g. a collection or entity path), prefer collect_context(start, goal) to assemble a grounded context pack in one call.`
-    : "";
+  // With collect_context, it is the first move; without it, context("/") is.
+  const firstSteps = opts?.hasCollectContext
+    ? `- Call collect_context first for most questions: pass the question as goal and start at "/" (or the most specific path you already know). One call returns the relevant nodes with their content, the links pointing at each one, and what was checked. Use the other tools only for what the pack leaves open.
+- To browse rather than answer a question, start with context("/") and follow edges.`
+    : `- Start with context("/") to orient. Follow edges to discover content.`;
 
   return `Spandrel is a structured knowledge graph: "${name}" — ${description}
 ${nodeCount} nodes, ${edgeCount} typed edges.${collectionsLine}
 
 How to use:
-- Start with context("/") to orient. Follow edges to discover content.${collectContextLine}
+${firstSteps}
 - Use context() for traversal and relationship questions — answers live in edges, not keyword matches.
 - Use search() as a fallback when you don't know where to start. Search matches node names, descriptions, and bodies, plus link types and link descriptions — but it ranks keywords, it does not follow relationships.
 - For "who owns X" or "what connects to Y", use get_references() or context() — not search.
@@ -746,7 +748,7 @@ export function registerReadOnlyTools(
     const decisionProvider = options.decisionProvider;
     server.tool(
       "collect_context",
-      "Walk the graph from one or more starting paths using a fast traversal model, reading descriptions and typed edges to return a grounded context pack in one shot. Use when you know where to start and want all relevant nodes plus connecting edges for a goal. edges includes typed links from opened nodes and runnerUps to nodes that were not opened, so check it before calling get_references. Non-zero edgesOmitted, inspectedOmitted, or frontierDropped means the pack is partial: do not conclude something is absent without checking. Check runnerUps or fall back to get_content, navigate, or search if anything looks missing.",
+      "Answer a question from the graph in one call: use this first, before context, search, or get_references. Pass the question as goal and start at '/' or the most specific path you know. A fast traversal model walks names, descriptions, and typed links from start and returns a pack of the relevant nodes with their content. Each opened node lists the typed links pointing at it in incoming (where it is used): incoming.total is the full count, and when the list is shorter, incoming.more gives the one get_references call for the rest, so you do not need get_references on a node whose list is complete. edges holds the other typed links: out of opened nodes, and to and from runnerUps. Non-zero edgesOmitted, inspectedOmitted, or frontierDropped means the pack is partial: do not conclude something is absent without checking. Check runnerUps or fall back to get_content, navigate, or search if anything looks missing.",
       {
         start: z
           .array(z.string().min(1))
