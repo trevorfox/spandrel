@@ -29,6 +29,7 @@ import type { HistoryEntry, SpandrelEdge } from "../compiler/types.js";
 import type { DecisionProvider } from "../traversal/decision-provider.js";
 import { collectContext, type ContextPack } from "../traversal/collect-context.js";
 import { fitPack } from "../traversal/fit-pack.js";
+import { packToYaml } from "../traversal/agent-view.js";
 
 export interface McpServerOptions {
   store: GraphStore;
@@ -82,7 +83,7 @@ export async function buildInstructions(
 
   // With collect_context, it is the first move; without it, context("/") is.
   const firstSteps = opts?.hasCollectContext
-    ? `- Call collect_context first for most questions: pass the question as goal and start at "/" (or the most specific path you already know). One call returns the relevant nodes with their content, the links pointing at each one, and what was checked. Use the other tools only for what the pack leaves open.
+    ? `- Call collect_context first for most questions: pass the question as goal and start at "/" (or the most specific path you already know). One call returns the nodes that best answer it with their content, the other candidates it found, the links pointing at each node, and what was checked. Use the other tools only for what the pack leaves open.
 - To browse rather than answer a question, start with context("/") and follow edges.`
     : `- Start with context("/") to orient. Follow edges to discover content.`;
 
@@ -748,7 +749,7 @@ export function registerReadOnlyTools(
     const decisionProvider = options.decisionProvider;
     server.tool(
       "collect_context",
-      "Answer a question from the graph in one call: use this first, before context, search, or get_references. Pass the question as goal and start at '/' or the most specific path you know. A fast traversal model walks names, descriptions, and typed links from start and returns a pack of the relevant nodes with their content. Each opened node lists the typed links pointing at it in incoming (where it is used): incoming.total is the full count, and when the list is shorter, incoming.more gives the one get_references call for the rest, so you do not need get_references on a node whose list is complete. edges holds the other typed links: out of opened nodes, and to and from runnerUps. Non-zero edgesOmitted, inspectedOmitted, or frontierDropped means the pack is partial: do not conclude something is absent without checking. Check runnerUps or fall back to get_content, navigate, or search if anything looks missing.",
+      "Answer a question from the graph in one call: use this first, before context, search, or get_references. Pass the question as goal and start at '/' or the most specific path you know. A fast traversal model walks names, descriptions, and typed links from start, then reads the best candidates side by side. It returns YAML. nodes holds the one to three nodes that best answer the goal, with their content. candidates lists the other relevant nodes it found, best first, with descriptions: call get_content on one if you need its body. Each node lists the typed links pointing at it under incoming (where it is used): incoming.total is the full count, and when the list is shorter, incoming.more gives the one get_references call for the rest. edges holds the other typed links, one per line. answer_found: false means no candidate looked like it holds the answer, so no body was opened. A coverage field ending in _omitted or _dropped means the walk was partial: do not conclude something is absent without checking.",
       {
         start: z
           .array(z.string().min(1))
@@ -793,8 +794,7 @@ export function registerReadOnlyTools(
             maxTokens: Math.min(maxTokens ?? MAX_MCP_PACK_TOKENS, MAX_MCP_PACK_TOKENS),
             includeNonNavigable,
           });
-          // Compact JSON: indentation would spend about a tenth of the limit.
-          const serialize = (p: ContextPack) => JSON.stringify(stripNulls(p));
+          const serialize = (p: ContextPack) => packToYaml(p);
           return { content: [{ type: "text" as const, text: serialize(fitPack(pack, serialize)) }] };
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);

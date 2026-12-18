@@ -140,7 +140,13 @@ export interface ContextPack {
     frontierDropped: number;
     jevCalls: number;
     stoppedReason: StoppedReason;
-    bodyTriageRan: boolean;
+    /** The final ranking ran: candidates were read again with body excerpts and compared. */
+    finalRankRan: boolean;
+    /**
+     * Set when the final ranking ran: false when no candidate looked like it
+     * holds what the goal needs, so no body was opened.
+     */
+    answerFound?: boolean;
     bySource: CoverageEntry[];
   };
 }
@@ -160,16 +166,24 @@ const DEFAULT_DONE_THRESHOLD = 0.85;
 const HIGH_WALK_VETO = 0.75;
 const MAX_FRONTIER_PER_HOP = 40;
 const MAX_SEARCH_SEEDS = 5;
-const MAX_RUNNER_UPS = 10;
+const MAX_RUNNER_UPS = 15;
 /** Shared budget for `edges` plus every packed node's `incoming.links`. */
 const MAX_EDGES = 60;
 /** Incoming links listed per packed node before `more` takes over. */
 const MAX_INCOMING_PER_NODE = 15;
 const MAX_COVERAGE_ITEMS = 50;
-const BODY_TRIAGE_EXCERPT_CHARS = 6_000;
-/** Total body excerpt sent in one triage request; the provider rejects very large requests. */
-const BODY_TRIAGE_STATE_CHARS = 40_000;
-const BODY_TRIAGE_MIN_EXCERPT_CHARS = 400;
+/** Candidates read again with body excerpts in the final ranking. */
+const FINAL_POOL = 20;
+/** Total excerpt per final question; split across the candidates. */
+const FINAL_EXCERPT_BUDGET = 40_000;
+const FINAL_MIN_EXCERPT = 600;
+const FINAL_MAX_EXCERPT = 2_400;
+/** A candidate below this "holds what the goal needs" probability is not opened. */
+const FIT_THRESHOLD = 0.3;
+/** Choice probability at which one body is enough. */
+const SURE_THRESHOLD = 0.8;
+/** Bodies opened when the Choice is not sure. */
+const OPEN_WHEN_UNSURE = 3;
 
 interface FrontierCandidate {
   path: string;
@@ -189,12 +203,6 @@ interface SelectedEntry {
   via: string;
 }
 
-const BODY_TRIAGE_CRITERIA = [
-  "Irrelevant — description over-promised; body does not help answer the goal",
-  "Tangential — minor background only, safe to drop",
-  "Supporting — useful context if budget allows",
-  "Load-bearing — directly answers or anchors the goal",
-];
 
 /**
  * Walk a Spandrel `GraphStore` starting at `options.start` to assemble a
@@ -360,21 +368,23 @@ export async function collectContext(
 
     hopsRun++;
 
+    // Each question names its candidate in full, so the model never has to
+    // look one up by position in a shared list. Question ids are not sent.
     const questions: Record<string, DecisionQuestion> = {};
     for (let i = 0; i < batch.length; i++) {
       const c = batch[i];
+      const about = describeCandidate(c);
       questions[`open_${i}`] = {
         type: "noul",
         instructions:
-          `Given its name, description, and how we reached it (via), should we open candidate ${i} (${c.path}) ` +
-          `and include its full content in the context pack for the goal?`,
+          `Should we open ${c.path} and include its full content in the context pack for the goal? ${about}`,
       };
       if (!c.alreadyExpanded) {
         questions[`walk_${i}`] = {
           type: "noul",
           instructions:
-            `Should we follow children, outgoing links, or incoming backlinks from candidate ${i} (${c.path}) ` +
-            `to find more nodes needed for the goal? Answer yes for hubs, collections, or bridge nodes even if we don't need to open their own body.`,
+            `Should we follow children, outgoing links, or incoming backlinks from ${c.path} to find more nodes needed for the goal? ` +
+            `Answer yes for hubs, collections, or bridge nodes even if we don't need to open their own body. ${about}`,
         };
       }
     }
@@ -396,8 +406,7 @@ export async function collectContext(
         name: s.name,
         description: s.description,
       })),
-      frontier: batch.map((c, i) => ({
-        id: i,
+      frontier: batch.map((c) => ({
         path: c.path,
         name: c.name,
         description: c.description,
@@ -493,133 +502,89 @@ export async function collectContext(
     frontier = capFrontier(nextMap);
   }
 
-  // --- Resolve bodies (enforcing "content" access level) ---
-  const sortedSelected = Array.from(selected.values()).sort((a, b) => b.confidence - a.confidence);
-  const opened: OpenedNode[] = [];
-
-  for (const entry of sortedSelected) {
+  // --- Final ranking: the walk's candidates judged side by side ---
+  // The walk judged each candidate alone, from its description. Here the
+  // strongest are read again with an excerpt of their body: one Choice question
+  // weighs them against each other, and one Noul per candidate says whether it
+  // holds anything the goal needs. Code then opens one body when the Choice is
+  // sure, a few when it is not, and none when nothing fits.
+  const pool: FrontierSummary[] = [...selected.values(), ...runnerUpPool.values()].sort(
+    (a, b) => b.confidence - a.confidence || a.path.localeCompare(b.path),
+  );
+  const rankable: Array<{ entry: FrontierSummary; node: SpandrelNode }> = [];
+  const unranked: FrontierSummary[] = [];
+  for (const entry of pool) {
     const node = await store.getNode(entry.path);
     if (!node) continue;
     const level = policy.resolveLevel(actor, entry.path, node.frontmatter);
-    if (!accessLevelAtLeast(level, "content")) {
-      // Description-only node: keep in runnerUps without content.
-      runnerUpPool.set(entry.path, {
-        path: entry.path,
-        name: entry.name,
-        description: entry.description,
-        confidence: entry.confidence,
-        via: entry.via,
-      });
-      continue;
-    }
-    opened.push({
-      path: node.path,
-      name: node.name,
-      description: node.description,
-      content: node.content,
-      confidence: round3(entry.confidence),
-      via: entry.via,
-    });
+    // A description-only node can be listed but never opened or excerpted.
+    if (accessLevelAtLeast(level, "content") && rankable.length < FINAL_POOL) rankable.push({ entry, node });
+    else unranked.push(entry);
   }
 
-  // --- Optional body-triage pass (only if over maxNodes or maxTokens) ---
-  let packedNodes: OpenedNode[] = opened;
-  let bodyTriageRan = false;
-  const totalTokens = opened.reduce((sum, n) => sum + estimateTokens(n.content), 0);
+  const toOpened = (r: { entry: FrontierSummary; node: SpandrelNode }, confidence: number): OpenedNode => ({
+    path: r.node.path,
+    name: r.node.name,
+    description: r.node.description,
+    content: r.node.content,
+    confidence: round3(confidence),
+    via: r.entry.via,
+  });
+  const summarize = (r: { entry: FrontierSummary }, confidence: number): FrontierSummary => ({
+    ...r.entry,
+    confidence: round3(confidence),
+  });
 
-  if (opened.length > maxNodes || totalTokens > maxTokens) {
-    // `opened` is in confidence order. Only the strongest 2 × maxNodes are
-    // triaged; the rest become runner-ups. Excerpts share a fixed budget so the
-    // request stays within what the provider accepts.
-    const candidates = opened.slice(0, maxNodes * 2);
-    for (const n of opened.slice(maxNodes * 2)) {
-      runnerUpPool.set(n.path, { path: n.path, name: n.name, description: n.description, confidence: n.confidence, via: n.via });
-    }
-    const excerptChars = clampInt(
-      BODY_TRIAGE_STATE_CHARS / candidates.length,
-      BODY_TRIAGE_MIN_EXCERPT_CHARS,
-      BODY_TRIAGE_EXCERPT_CHARS,
-    );
+  let packedNodes: OpenedNode[] = [];
+  let listedRanked: FrontierSummary[] = [];
+  let finalRankRan = false;
+  let answerFound: boolean | undefined;
 
-    const triageQuestions: Record<string, DecisionQuestion> = {};
-    for (let i = 0; i < candidates.length; i++) {
-      triageQuestions[`body_${i}`] = {
-        type: "score",
-        instructions: `How essential is the actual body of candidate ${i} (${candidates[i].path}) for answering the goal?`,
-        criteria: BODY_TRIAGE_CRITERIA,
-      };
-    }
+  const ranking = rankable.length > 0 ? await rankFinal(provider, goal, rankable.map((r) => r.node)) : null;
+  if (rankable.length > 0) jevCalls++;
 
-    const triageState = {
-      goal,
-      candidates: candidates.map((n, i) => ({
-        id: i,
-        path: n.path,
-        name: n.name,
-        description: n.description,
-        content: truncate(n.content, excerptChars),
-      })),
-    };
+  if (ranking) {
+    finalRankRan = true;
+    const scored = rankable.map((r, i) => ({ r, p: ranking.choice[i], fits: ranking.fits[i] }));
+    const fitting = scored.filter((s) => s.fits >= FIT_THRESHOLD).sort((a, b) => b.p - a.p || b.fits - a.fits);
+    const rest = scored.filter((s) => s.fits < FIT_THRESHOLD).sort((a, b) => b.fits - a.fits);
+    answerFound = fitting.length > 0;
 
-    // If triage fails, fall back to the walk's own confidence order rather than
-    // failing the whole call: the walk's work is still good.
-    let triageRes: Awaited<ReturnType<DecisionProvider["decide"]>> | null = null;
-    jevCalls++;
-    try {
-      triageRes = await provider.decide({ state: triageState, questions: triageQuestions });
-      bodyTriageRan = true;
-    } catch {
-      triageRes = null;
-    }
-
-    const scored = candidates.map((node, i) => {
-      const ans = triageRes?.answers[`body_${i}`];
-      let priority = node.confidence;
-      let isIrrelevant = false;
-      if (ans?.type === "score") {
-        const p = ans.probabilities;
-        priority = (p[3] ?? 0) * 1.0 + (p[2] ?? 0) * 0.6 + (p[1] ?? 0) * 0.2;
-        isIrrelevant = ans.index === 0;
-      }
-      return { node, priority, isIrrelevant };
-    });
-
-    scored.sort((a, b) => b.priority - a.priority || b.node.confidence - a.node.confidence);
-
-    const kept: OpenedNode[] = [];
+    const want = fitting.length === 0 ? 0 : fitting[0].p >= SURE_THRESHOLD ? 1 : Math.min(OPEN_WHEN_UNSURE, maxNodes);
     let usedTokens = 0;
-
-    for (const item of scored) {
-      const nodeTokens = estimateTokens(item.node.content);
-      const fitsCount = kept.length < maxNodes;
-      const fitsBudget = usedTokens + nodeTokens <= maxTokens || kept.length === 0;
-
-      if (!item.isIrrelevant && fitsCount && fitsBudget) {
-        kept.push({
-          ...item.node,
-          confidence: round3(item.priority),
-        });
-        usedTokens += nodeTokens;
+    const listedFirst: typeof scored = [];
+    for (const s of fitting) {
+      const tokens = estimateTokens(s.r.node.content);
+      if (packedNodes.length < want && (usedTokens + tokens <= maxTokens || packedNodes.length === 0)) {
+        packedNodes.push(toOpened(s.r, s.fits));
+        usedTokens += tokens;
       } else {
-        runnerUpPool.set(item.node.path, {
-          path: item.node.path,
-          name: item.node.name,
-          description: item.node.description,
-          confidence: round3(item.priority),
-          via: item.node.via,
-        });
+        listedFirst.push(s);
       }
     }
-    packedNodes = kept;
+    listedRanked = [...listedFirst, ...rest].map((s) => summarize(s.r, s.fits));
+  } else {
+    // No ranking (nothing readable, or the request failed): fall back to the
+    // walk's own order, as many bodies as the budget allows.
+    let usedTokens = 0;
+    for (const r of rankable) {
+      const tokens = estimateTokens(r.node.content);
+      const opened = r.entry.confidence >= openThreshold && packedNodes.length < maxNodes &&
+        (usedTokens + tokens <= maxTokens || packedNodes.length === 0);
+      if (opened) {
+        packedNodes.push(toOpened(r, r.entry.confidence));
+        usedTokens += tokens;
+      } else {
+        listedRanked.push(summarize(r, r.entry.confidence));
+      }
+    }
   }
 
-  // --- Final runner-ups (excluding packed nodes) ---
-  const packedSet = new Set(packedNodes.map((n) => n.path));
-  const runnerUps = Array.from(runnerUpPool.values())
-    .filter((r) => !packedSet.has(r.path))
-    .sort((a, b) => b.confidence - a.confidence)
-    .slice(0, MAX_RUNNER_UPS)
-    .map((r) => ({ ...r, confidence: round3(r.confidence) }));
+  // --- Listed candidates: ranked order first, then the walk's order ---
+  const runnerUps = [...listedRanked, ...unranked.map((e) => summarize({ entry: e }, e.confidence))].slice(
+    0,
+    MAX_RUNNER_UPS,
+  );
 
   const { edges, edgesOmitted, incoming } = await collectEdges(
     store,
@@ -652,13 +617,68 @@ export async function collectContext(
       frontierDropped: Array.from(droppedByCap).filter((p) => !evaluated.has(p)).length,
       jevCalls,
       stoppedReason,
-      bodyTriageRan,
+      finalRankRan,
+      ...(answerFound === undefined ? {} : { answerFound }),
       bySource,
     },
   };
 }
 
 // --- Helpers -------------------------------------------------------------
+
+/**
+ * One request over the final candidates. The Choice is asked twice, with the
+ * options in opposite orders, because the model leans toward the first option;
+ * the two are averaged. Returns null if the request fails.
+ */
+async function rankFinal(
+  provider: DecisionProvider,
+  goal: string,
+  nodes: SpandrelNode[],
+): Promise<{ choice: number[]; fits: number[] } | null> {
+  const excerptChars = clampInt(FINAL_EXCERPT_BUDGET / nodes.length, FINAL_MIN_EXCERPT, FINAL_MAX_EXCERPT);
+  const option = (n: SpandrelNode) => ({
+    name: n.name,
+    description: n.description,
+    content_excerpt: truncate(n.content, excerptChars),
+  });
+  const forward: Record<string, unknown> = {};
+  for (const n of nodes) forward[n.path] = option(n);
+  const reversed: Record<string, unknown> = {};
+  for (const n of [...nodes].reverse()) reversed[n.path] = option(n);
+
+  const instructions = "Which of these nodes holds the content that best answers the goal?";
+  const questions: Record<string, DecisionQuestion> = {
+    best: { type: "choice", instructions, criteria: forward },
+    best_reversed: { type: "choice", instructions, criteria: reversed },
+  };
+  nodes.forEach((n, i) => {
+    questions[`fits_${i}`] = {
+      type: "noul",
+      instructions:
+        `Does ${n.path} hold information needed to answer the goal? Its name: ${n.name}. ` +
+        `Its description: ${n.description} Its content begins: ${truncate(n.content, excerptChars)}`,
+    };
+  });
+
+  let res: Awaited<ReturnType<DecisionProvider["decide"]>>;
+  try {
+    res = await provider.decide({ state: { goal }, questions });
+  } catch {
+    return null;
+  }
+  const probOf = (key: string, path: string): number => {
+    const a = res.answers[key];
+    return a?.type === "choice" ? a.probabilities[path] ?? 0 : 0;
+  };
+  return {
+    choice: nodes.map((n) => (probOf("best", n.path) + probOf("best_reversed", n.path)) / 2),
+    fits: nodes.map((_, i) => {
+      const a = res.answers[`fits_${i}`];
+      return a?.type === "noul" ? a.probability : 0;
+    }),
+  };
+}
 
 /**
  * Gather the links a reader needs to place the pack. Links into a packed node
@@ -847,6 +867,11 @@ function formatVia(
   const typePart = n.linkType ? `:${n.linkType}` : "";
   const descPart = n.linkDescription ? `: ${n.linkDescription}` : "";
   return `${sourcePath} —[${n.relation}${typePart}${descPart}]→ ${n.path}`;
+}
+
+function describeCandidate(c: { name: string; description: string; via: string }): string {
+  const desc = c.description ? ` Its description: ${c.description}` : "";
+  return `Its name: ${c.name}.${desc} How we reached it: ${c.via}.`;
 }
 
 function rankAndCapFrontier(

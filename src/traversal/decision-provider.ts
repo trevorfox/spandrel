@@ -19,6 +19,16 @@ export type DecisionQuestion =
       type: "score";
       instructions: string;
       criteria: string[];
+    }
+  | {
+      type: "choice";
+      instructions: string;
+      /**
+       * Option name → what the option is. Names are sent to the model, so use
+       * meaningful ones (e.g. node paths). Values may be strings or objects
+       * with named fields. At most 255 options.
+       */
+      criteria: Record<string, unknown>;
     };
 
 export type DecisionAnswer =
@@ -37,6 +47,13 @@ export type DecisionAnswer =
       probabilities: number[];
       /** Model-reported confidence in [0, 1]. */
       confidence: number;
+    }
+  | {
+      type: "choice";
+      /** Name of the most likely option. */
+      choice: string;
+      /** Probability of each option, keyed by option name. */
+      probabilities: Record<string, number>;
     };
 
 export interface DecisionRequest {
@@ -204,6 +221,27 @@ function parseAnswer(key: string, question: DecisionQuestion, raw: unknown): Dec
       type: "noul",
       probability: clamp01(val),
     };
+  }
+
+  if (question.type === "choice") {
+    const names = Object.keys(question.criteria);
+    const rawProbs = obj.probabilities;
+    const probabilities: Record<string, number> = {};
+    if (rawProbs && typeof rawProbs === "object") {
+      for (const name of names) {
+        const v = (rawProbs as Record<string, unknown>)[name];
+        probabilities[name] = typeof v === "number" && Number.isFinite(v) ? clamp01(v) : 0;
+      }
+    }
+    const choice = typeof obj.choice === "string" && names.includes(obj.choice) ? obj.choice : undefined;
+    if (!choice && Object.keys(probabilities).length === 0) {
+      throw new DecisionProviderError(
+        `Jev API error: choice answer "${key}" missing both \`choice\` and \`probabilities\``,
+      );
+    }
+    const top = choice ?? names.reduce((a, b) => (probabilities[b] > probabilities[a] ? b : a));
+    if (Object.keys(probabilities).length === 0) for (const n of names) probabilities[n] = n === top ? 1 : 0;
+    return { type: "choice", choice: top, probabilities };
   }
 
   // score

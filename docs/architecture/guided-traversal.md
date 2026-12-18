@@ -20,18 +20,18 @@ An agent normally walks a graph one tool call at a time: orient, narrow, resolve
 The work is split:
 
 - **The agent** decides where to enter (`start`) and what it needs (`goal`).
-- **A decision provider** — a small, fast model that answers typed questions — judges each candidate: open it? walk past it? is the set complete?
+- **A decision provider** — a small, fast model that answers typed questions — judges each candidate: open it? walk past it? is the set complete? At the end it reads the strongest candidates side by side, with an excerpt of each body, and picks the one that best answers the goal.
 - **The runtime** enforces access, prevents cycles, applies budgets, and reads bodies. It also seeds the first hop with nodes that match the goal's keywords, so a walk from a broad start can reach a deep node, and keeps walking past the hop limit while nothing has been opened.
 
 The result is a **context pack**:
 
-- **Nodes** — the opened nodes with their content.
+- **Nodes** — the one to three nodes that best answer the goal, with their content: one when the final pick is clear, up to three when it is not, none when no candidate looks like it holds the answer.
 - **Incoming links on each node** — the typed links pointing at an opened node, listed on that node with the full count (`incoming.total`). This answers "where is X used?" on X itself. When the list is shorter than the count, `incoming.more` gives the one `get_references` call for the rest.
 - **Edges** — the other typed links: out of opened nodes, and to and from the runner-ups. Links written in a node's body are left out of both: the body is in the pack, so they are already there.
-- **Runner-ups** — the best candidates that were not opened.
+- **Candidates** — the other relevant nodes, best first, with descriptions, for the agent to open if it needs them.
 - **Coverage** — the paths that were inspected, which matters when the answer is "there isn't one". Paths only: the decision model read their descriptions, and the main model can open any of them.
 
-Agent clients cut off large tool results, so the MCP tool trims the pack to about 45,000 characters: first coverage, then edges, then incoming lists (weakest node first; `total` and `more` still show what was cut), then the weakest nodes, which become runner-ups. Every list is capped, and the pack counts what the caps left out: `edgesOmitted`, `inspectedOmitted`, and `frontierDropped` (candidates never looked at). If any is above zero the pack is partial, so absence from it is not proof of absence.
+On the MCP surface the pack is rendered as YAML. Agent clients cut off large tool results, so the MCP tool trims the pack to about 45,000 characters: first coverage, then edges, then incoming lists (weakest node first; `total` and `more` still show what was cut), then the weakest nodes, which become runner-ups. Every list is capped, and the pack counts what the caps left out: `edgesOmitted`, `inspectedOmitted`, and `frontierDropped` (candidates never looked at). If any is above zero the pack is partial, so absence from it is not proof of absence.
 
 ## When to use it
 
@@ -56,7 +56,7 @@ With the bundled Jev provider, each call sends the following to the TypeSafe API
 - the goal text
 - the path, name, and description of candidate nodes
 - the type and description of the edges that led to them
-- when the opened nodes exceed the node or token budget, up to 6,000 characters of each opened body, so the model can rank them
+- an excerpt (600 to 2,400 characters) of the body of each of the 20 strongest candidates, so the model can rank them
 
 Do not enable it on a graph whose content may not be shared with that provider.
 

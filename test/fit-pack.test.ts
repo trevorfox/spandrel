@@ -44,7 +44,7 @@ function makePack(
       frontierDropped: 0,
       jevCalls: 1,
       stoppedReason: "done",
-      bodyTriageRan: false,
+      finalRankRan: true,
       bySource: [
         {
           source: "/",
