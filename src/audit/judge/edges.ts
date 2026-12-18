@@ -86,9 +86,15 @@ function linkDescription(edge: SpandrelEdge): string | undefined {
   return d ? d : undefined;
 }
 
+/** Link type the compiler gives inline markdown links in a body. */
+export const INLINE_MENTION_LINK_TYPE = "mentions";
+
 /** State for one edge, or null when the edge is not judged. */
 export function buildEdgeState(edge: SpandrelEdge, graph: JudgeGraph): EdgeState | null {
   if (edge.type !== "link") return null;
+  // Inline body links: the compiler types them `mentions` and uses the anchor
+  // text as the description. The author wrote neither, so there is nothing to judge.
+  if (edge.linkType === INLINE_MENTION_LINK_TYPE) return null;
   const source = graph.nodes.get(edge.from);
   const target = graph.nodes.get(edge.to);
   if (!source || !target) return null;

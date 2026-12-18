@@ -132,6 +132,8 @@ describe("edge judge — request shape (one request per edge)", () => {
     expect(buildEdgeRequest({ from: ACME.path, to: TEAM.path, type: "authored_by" }, g)).toBeNull();
     expect(buildEdgeRequest({ from: ACME.path, to: TEAM.path, type: "link" }, g)).toBeNull();
     expect(buildEdgeRequest({ from: ACME.path, to: "/missing", type: "link", linkType: "owned-by" }, g)).toBeNull();
+    // Inline body links: the compiler sets the type and uses the anchor text as the description.
+    expect(buildEdgeRequest({ from: ACME.path, to: TEAM.path, type: "link", linkType: "mentions", description: "the team" }, g)).toBeNull();
   });
 });
 

@@ -64,6 +64,12 @@ Questions (one request): A refers to what B describes; B refers to what A descri
 
 `docs/` (59 nodes, bootstrap-stage graph): `--judge-plan` → 461 requests (edges 333, nodes 54, pairs 74). TF-IDF at the default `minScore` 0.12 surfaces 74 pairs, 74% already author-linked — a precision signal for the generator on this graph; re-tune on a mature graph.
 
+First live run (2026-12-18, same graph): 461 requests, ~668K input tokens, 0 failures, ~5 s at the default concurrency.
+
+- **Edges.** 231 of the 333 edges were `mentions` edges the compiler makes from links in the body, with the anchor text as the description. Judging them produced 303 of the 305 description findings and both `link_mismatch` findings. All were noise, because the author wrote neither the type nor the description. The edge judge now skips them, as the heuristic audit already does (`audit-pass.ts`). After the change: 103 requests and 5 `judged_no_reason` findings. All five are descriptions that summarize the target's contents without saying what the source uses it for, which is a fair call.
+- **Nodes.** 54 requests, 0 findings. That fits this graph: its descriptions were written to `/patterns/authorship`. It is not yet evidence that the node judge catches weak descriptions. That needs a graph with weak ones.
+- **Pairs.** 74 requests: 13 missing links and 1 duplicate. Most missing links are onboarding or deployment pages that discuss a concept page without linking to it (for example `/onboarding/concepts` → `/content-model`, p=0.91). The duplicate, `/content-model/links` vs `/patterns/linking` (p=0.75), is borderline: they cover the same subject from the spec side and the authoring side, but neither could replace the other.
+
 ## Next
 
 1. Live tuning on `docs/` (public content) with user approval and a budget: read individual answers per question, compare wordings side by side in one request, keep payloads for rerun (`JudgeRunOptions.onRequest`).
