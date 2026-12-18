@@ -98,9 +98,10 @@ function mockProvider(
       calls.push(req);
       const path = (req.state as { node: { path: string } }).node.path;
       const probs: Record<string, number> = {};
-      // Sibling questions are phrased so "yes" is the bad case; default them to a clear no.
+      // Sibling and contradiction questions are phrased so "yes" is the bad case; default them to a clear no.
+      const badIfYes = (id: string) => id.startsWith(SIB) || id === Q.bodyContradicts;
       for (const id of Object.keys(req.questions))
-        probs[id] = overrides[path]?.[id] ?? (id.startsWith(SIB) ? 0.05 : fallback);
+        probs[id] = overrides[path]?.[id] ?? (badIfYes(id) ? 0.05 : fallback);
       return noulRes(probs);
     },
   };
@@ -112,7 +113,7 @@ describe("nodeJudge request shape", () => {
   it("puts every question about a node in one request", () => {
     const req = buildNodeRequest(fixture.nodes.get("/recipes/sourdough")!, fixture)!;
     expect(Object.keys(req.questions).sort()).toEqual(
-      [Q.statesClaim, Q.listsContents, Q.topicLabel, Q.saysWhenToOpen, Q.agreesWithBody, `${SIB}0`, `${SIB}1`].sort(),
+      [Q.statesClaim, Q.listsContents, Q.topicLabel, Q.saysWhenToOpen, Q.bodyContradicts, Q.bodyAbout, `${SIB}0`, `${SIB}1`].sort(),
     );
     for (const q of Object.values(req.questions)) expect(q.type).toBe("noul");
     // One question per sibling, naming the sibling (sorted by path: Empty, Rye).
@@ -142,7 +143,8 @@ describe("nodeJudge request shape", () => {
       children: ["Recipes"],
     });
     expect(Object.keys(root.questions).some((id) => id.startsWith(SIB))).toBe(false);
-    expect(Object.keys(root.questions)).not.toContain(Q.agreesWithBody);
+    expect(Object.keys(root.questions)).not.toContain(Q.bodyContradicts);
+    expect(Object.keys(root.questions)).not.toContain(Q.bodyAbout);
 
     const recipes = buildNodeRequest(fixture.nodes.get("/recipes")!, fixture)!;
     expect((recipes.state as { children: string[] }).children).toEqual(["Empty", "Rye", "Sourdough"]);
@@ -197,7 +199,8 @@ const allYes: NodeReadings = {
   statesClaim: "yes",
   listsContents: "no",
   topicLabel: "no",
-  agreesWithBody: "yes",
+  bodyContradicts: "no",
+  bodyAbout: "yes",
   saysWhenToOpen: "yes",
   confusableSiblings: [],
 };
@@ -222,12 +225,22 @@ describe("decideNodeFindings truth table", () => {
   });
 
   it.each([
-    ["agreesWithBody", "body_mismatch"],
+    ["bodyAbout", "body_mismatch"],
     ["saysWhenToOpen", "no_purpose"],
   ] as const)("%s: no warns %s; unsettled and absent do not", (key, sub) => {
     expect(decideNodeFindings({ ...allYes, [key]: "no" })).toEqual([sub]);
     expect(decideNodeFindings({ ...allYes, [key]: "unsettled" })).toEqual([]);
     expect(decideNodeFindings({ ...allYes, [key]: "absent" })).toEqual([]);
+  });
+
+  it("body_contradicts_description: yes warns body_mismatch; unsettled and absent do not", () => {
+    expect(decideNodeFindings({ ...allYes, bodyContradicts: "yes" })).toEqual(["body_mismatch"]);
+    expect(decideNodeFindings({ ...allYes, bodyContradicts: "unsettled" })).toEqual([]);
+    expect(decideNodeFindings({ ...allYes, bodyContradicts: "absent" })).toEqual([]);
+  });
+
+  it("both body rows failing still warn body_mismatch once", () => {
+    expect(decideNodeFindings({ ...allYes, bodyContradicts: "yes", bodyAbout: "no" })).toEqual(["body_mismatch"]);
   });
 
   it("any confusable sibling warns indistinct", () => {
@@ -240,7 +253,8 @@ describe("decideNodeFindings truth table", () => {
         statesClaim: "no",
         listsContents: "yes",
         topicLabel: "no",
-        agreesWithBody: "no",
+        bodyContradicts: "yes",
+        bodyAbout: "no",
         saysWhenToOpen: "no",
         confusableSiblings: ["Rye"],
       }),
@@ -259,7 +273,8 @@ describe("nodeJudge.interpret", () => {
       [Q.saysWhenToOpen]: 0.9,
       [`${SIB}0`]: 0.1,
       [`${SIB}1`]: 0.1,
-      [Q.agreesWithBody]: 0.9,
+      [Q.bodyContradicts]: 0.1,
+      [Q.bodyAbout]: 0.9,
     });
     const ws = nodeJudge.interpret(n, res, fixture);
     expect(ws).toHaveLength(1);
@@ -276,7 +291,8 @@ describe("nodeJudge.interpret", () => {
       [Q.saysWhenToOpen]: 0.5,
       [`${SIB}0`]: 0.5,
       [`${SIB}1`]: 0.5,
-      [Q.agreesWithBody]: 0.5,
+      [Q.bodyContradicts]: 0.5,
+      [Q.bodyAbout]: 0.5,
     });
     expect(nodeJudge.interpret(n, res, fixture)).toEqual([]);
   });
@@ -314,7 +330,7 @@ describe("judgeNodes", () => {
       model: "mock",
       async decide(req) {
         if ((req.state as { node: { path: string } }).node.path === "/recipes/rye") throw new Error("boom");
-        return noulRes(Object.fromEntries(Object.keys(req.questions).map((k) => [k, k.startsWith(SIB) ? 0.05 : 0.9])));
+        return noulRes(Object.fromEntries(Object.keys(req.questions).map((k) => [k, k.startsWith(SIB) || k === Q.bodyContradicts ? 0.05 : 0.9])));
       },
     };
     const result = await judgeNodes(fixture, { provider });

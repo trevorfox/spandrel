@@ -27,7 +27,8 @@ export const PAIR_Q = {
   typeABFits: "link_type_a_to_b_fits",
   typeBA: "link_type_b_to_a",
   typeBAFits: "link_type_b_to_a_fits",
-  sameEntity: "same_entity",
+  sameSubject: "same_subject",
+  redundant: "one_page_redundant",
   contradict: "contradictory_facts",
 } as const;
 
@@ -101,12 +102,25 @@ function typeFits(from: Side): DecisionQuestion {
   };
 }
 
-const SAME_ENTITY: DecisionQuestion = {
+// A duplicate is two judgments: same subject, and nothing lost by dropping a
+// page. One combined question flagged a spec page and its authoring guide
+// (same subject, different jobs) at p=0.75 on docs/.
+const SAME_SUBJECT: DecisionQuestion = {
   type: "noul",
-  instructions: "Do `a` and `b` describe the same real-world thing, so that one page could replace the other?",
+  instructions: "Are `a` and `b` about the same thing?",
   criteria: {
-    true: "Both pages are about one and the same person, project, decision or object.",
+    true: "Both pages are about one and the same person, project, decision, concept or object.",
     false: "They are about two different things, even if closely related, such as a project and its client.",
+  },
+};
+
+const REDUNDANT: DecisionQuestion = {
+  type: "noul",
+  instructions:
+    "Could one of `a` and `b` be deleted without readers losing anything, because the other page already covers it?",
+  criteria: {
+    true: "One page repeats what the other says, so keeping both only adds a second place to update.",
+    false: "Each page has a job the other does not do, such as one page about a product and another about its pricing.",
   },
 };
 
@@ -132,7 +146,8 @@ export function pairQuestions(
   opts: { linked?: boolean } = {},
 ): Record<string, DecisionQuestion> {
   const qs: Record<string, DecisionQuestion> = {
-    [PAIR_Q.sameEntity]: SAME_ENTITY,
+    [PAIR_Q.sameSubject]: SAME_SUBJECT,
+    [PAIR_Q.redundant]: REDUNDANT,
     [PAIR_Q.contradict]: CONTRADICT,
   };
   // An already-linked pair can't get a missing-link warning: skip those questions.

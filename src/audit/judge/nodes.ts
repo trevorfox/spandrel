@@ -127,7 +127,7 @@ export function buildNodeRequest(node: SpandrelNode, graph: JudgeGraph): Decisio
  * or no answer came back for it.
  */
 export type NodeReadings = Record<
-  "statesClaim" | "listsContents" | "topicLabel" | "agreesWithBody" | "saysWhenToOpen",
+  "statesClaim" | "listsContents" | "topicLabel" | "bodyContradicts" | "bodyAbout" | "saysWhenToOpen",
   NoulReading | "absent"
 > & {
   /** Names of siblings whose fits-sibling question read "yes". */
@@ -148,7 +148,8 @@ export type NodeReadings = Record<
  * | yes/unsettled/absent | any    | any         | —                    |
  *
  * | any fits_sibling_<i>   = yes → indistinct (names those siblings) |
- * | agrees_with_body       = no → body_mismatch| otherwise —            |
+ * | body_contradicts_description = yes, or      |                        |
+ * | body_about_description       = no  → body_mismatch | otherwise —   |
  * | says_when_to_open      = no → no_purpose   | otherwise —            |
  *
  * lists_contents and topic_label are speculative: they never warn on their
@@ -162,7 +163,7 @@ export function decideNodeFindings(r: NodeReadings): NodeFindingSubkind[] {
     else out.push("no_claim");
   }
   if (r.confusableSiblings.length > 0) out.push("indistinct");
-  if (r.agreesWithBody === "no") out.push("body_mismatch");
+  if (r.bodyContradicts === "yes" || r.bodyAbout === "no") out.push("body_mismatch");
   if (r.saysWhenToOpen === "no") out.push("no_purpose");
   return out;
 }
@@ -181,7 +182,8 @@ export function interpretNode(node: SpandrelNode, res: DecisionResponse, graph: 
     statesClaim: reading(res, Q.statesClaim),
     listsContents: reading(res, Q.listsContents),
     topicLabel: reading(res, Q.topicLabel),
-    agreesWithBody: reading(res, Q.agreesWithBody),
+    bodyContradicts: reading(res, Q.bodyContradicts),
+    bodyAbout: reading(res, Q.bodyAbout),
     saysWhenToOpen: reading(res, Q.saysWhenToOpen),
     confusableSiblings,
   };

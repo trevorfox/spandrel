@@ -92,7 +92,7 @@ function interpret(p: CandidatePair, g: JudgeGraph, nouls: Partial<Record<string
 // --- request shape ----------------------------------------------------------
 
 describe("pair judge — one request per pair", () => {
-  const CORE = [PAIR_Q.aRefersB, PAIR_Q.bRefersA, PAIR_Q.aNeedsB, PAIR_Q.bNeedsA, PAIR_Q.sameEntity, PAIR_Q.contradict];
+  const CORE = [PAIR_Q.aRefersB, PAIR_Q.bRefersA, PAIR_Q.aNeedsB, PAIR_Q.bNeedsA, PAIR_Q.sameSubject, PAIR_Q.redundant, PAIR_Q.contradict];
 
   it("bundles every question, with Choice + companion Noul per direction, in one request", async () => {
     const g = graph(TWO_TYPES);
@@ -114,7 +114,7 @@ describe("pair judge — one request per pair", () => {
 
   it("asks only duplicate and conflict for an already-linked pair, with no link_types in state", () => {
     const req = pairJudge.buildRequest(pair(CLIENT_PLAYBOOK.a, CLIENT_PLAYBOOK.b, true), graph(TWO_TYPES))!;
-    expect(Object.keys(req.questions).sort()).toEqual([PAIR_Q.contradict, PAIR_Q.sameEntity].sort());
+    expect(Object.keys(req.questions).sort()).toEqual([PAIR_Q.contradict, PAIR_Q.sameSubject, PAIR_Q.redundant].sort());
     expect((req.state as PairState).link_types).toBeUndefined();
   });
 
@@ -239,8 +239,11 @@ describe("pair judge — missing_link", () => {
 });
 
 describe("pair judge — duplicate_node and content_conflict", () => {
-  it.each([["yes", 1], ["mid", 0], ["no", 0]] as const)("same_entity=%s → %i duplicate", (r, n) => {
-    const ws = interpret(DUPES, graph(), { [PAIR_Q.sameEntity]: r });
+  it.each([
+    ["yes", "yes", 1], ["yes", "mid", 0], ["yes", "no", 0],
+    ["mid", "yes", 0], ["no", "yes", 0], ["no", "no", 0],
+  ] as const)("same_subject=%s, one_page_redundant=%s → %i duplicate", (s, r, n) => {
+    const ws = interpret(DUPES, graph(), { [PAIR_Q.sameSubject]: s, [PAIR_Q.redundant]: r });
     const dups = ws.filter((w) => w.type === "duplicate_node");
     expect(dups).toHaveLength(n);
     if (n) {
@@ -261,19 +264,21 @@ describe("pair judge — duplicate_node and content_conflict", () => {
 
   it("a duplicate suppresses missing_link (the fix is a merge) but not a conflict", () => {
     const ws = interpret(DUPES, graph(), {
-      [PAIR_Q.sameEntity]: "yes", [PAIR_Q.contradict]: "yes",
+      [PAIR_Q.sameSubject]: "yes", [PAIR_Q.redundant]: "yes", [PAIR_Q.contradict]: "yes",
       [PAIR_Q.aRefersB]: "yes", [PAIR_Q.aNeedsB]: "yes",
     });
     expect(ws.map((w) => w.type).sort()).toEqual(["content_conflict", "duplicate_node"]);
   });
 
-  it("an unsettled duplicate still allows missing_link", () => {
-    const ws = interpret(DUPES, graph(), { [PAIR_Q.sameEntity]: "mid", [PAIR_Q.aRefersB]: "yes", [PAIR_Q.aNeedsB]: "yes" });
+  it("same subject without redundancy still allows missing_link", () => {
+    const ws = interpret(DUPES, graph(), {
+      [PAIR_Q.sameSubject]: "yes", [PAIR_Q.redundant]: "no", [PAIR_Q.aRefersB]: "yes", [PAIR_Q.aNeedsB]: "yes",
+    });
     expect(ws.map((w) => w.type)).toEqual(["missing_link"]);
   });
 
   it("duplicate and conflict still fire for linked pairs", () => {
-    const ws = interpret(pair(DUPES.a, DUPES.b, true), graph(), { [PAIR_Q.sameEntity]: "yes", [PAIR_Q.contradict]: "yes" });
+    const ws = interpret(pair(DUPES.a, DUPES.b, true), graph(), { [PAIR_Q.sameSubject]: "yes", [PAIR_Q.redundant]: "yes", [PAIR_Q.contradict]: "yes" });
     expect(ws.map((w) => w.type).sort()).toEqual(["content_conflict", "duplicate_node"]);
   });
 

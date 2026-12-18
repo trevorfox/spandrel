@@ -20,8 +20,9 @@
  * ## Truth table (R = "X refers to what Y describes", N = "someone acting on
  * X would need Y"; each read as yes / unsettled / no)
  *
- * Duplicate:  same_entity yes → `duplicate_node` (path a, names b).
- *             unsettled / no  → nothing.
+ * Duplicate:  same_subject yes AND one_page_redundant yes → `duplicate_node`
+ *             (path a, names b). Any other combination → nothing: a pair on
+ *             one subject where each page has its own job is not a duplicate.
  * Conflict:   contradictory_facts yes → `content_conflict` (path a, names b).
  *             unsettled / no          → nothing. Independent of duplicate.
  * Missing link, per direction X → Y, only when `!pair.linked` and the pair
@@ -194,12 +195,16 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
   interpret(pair, res, graph): ValidationWarning[] {
     const out: ValidationWarning[] = [];
 
-    const same = noul(res, PAIR_Q.sameEntity);
-    if (same.reading === "yes") {
+    const same = noul(res, PAIR_Q.sameSubject);
+    const redundant = noul(res, PAIR_Q.redundant);
+    const duplicate = same.reading === "yes" && redundant.reading === "yes";
+    if (duplicate) {
       out.push({
         path: pair.a,
         type: "duplicate_node",
-        message: `[duplicate_node.judged] ${pair.a} and ${pair.b} appear to describe the same thing (p=${fmt(same.p)}); consider merging them.`,
+        message:
+          `[duplicate_node.judged] ${pair.a} and ${pair.b} are about the same thing (p=${fmt(same.p)}) ` +
+          `and one repeats the other (p=${fmt(redundant.p)}); consider merging them.`,
       });
     }
 
@@ -212,7 +217,7 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       });
     }
 
-    if (pair.linked || same.reading === "yes") return out;
+    if (pair.linked || duplicate) return out;
 
     const types = declaredTypes(graph);
     const directions = [

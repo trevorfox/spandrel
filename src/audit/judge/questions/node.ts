@@ -34,7 +34,8 @@ export const NODE_QUESTION_IDS = {
   statesClaim: "states_claim",
   listsContents: "lists_contents",
   topicLabel: "topic_label",
-  agreesWithBody: "agrees_with_body",
+  bodyContradicts: "body_contradicts_description",
+  bodyAbout: "body_about_description",
   saysWhenToOpen: "says_when_to_open",
 } as const;
 
@@ -91,12 +92,20 @@ export function siblingQuestion(sibling: { name: string; description?: string })
 
 /** Asked only when the node has body text. */
 export const NODE_BODY_QUESTIONS: Record<string, DecisionQuestion> = {
-  [NODE_QUESTION_IDS.agreesWithBody]: noul(
-    "Does `node.body_excerpt` agree with `node.description`? " +
-      "When `node.body_excerpt_is_partial` is true the body was cut short; a topic missing from the excerpt is not a conflict.",
+  // Two judgments, two questions: one combined "agrees?" question left a
+  // plain contradiction unsettled (p=0.39) in the first live test.
+  [NODE_QUESTION_IDS.bodyContradicts]: noul(
+    "Does `node.body_excerpt` say something that contradicts `node.description`?",
     {
-      true: "The body is about what the description says and nothing in it conflicts with the description.",
-      false: "The body is about something else, or states something the description contradicts.",
+      true: "The body states something about the thing that cannot be true if the description is, such as a different purpose, input or direction.",
+      false: "Everything the description says is supported by the body or is not addressed in it.",
+    },
+  ),
+  [NODE_QUESTION_IDS.bodyAbout]: noul(
+    "Is `node.body_excerpt` about the thing `node.description` describes?",
+    {
+      true: "The body explains the same thing the description summarizes, even if it covers more.",
+      false: "The body explains a different thing than the one the description names, such as a description of a billing service above a page about a login screen.",
     },
   ),
 };
