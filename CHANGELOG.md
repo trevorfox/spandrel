@@ -4,6 +4,10 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-18
+
+Experimental `collect_context` changes. The pack now opens one to three bodies, picked by a final ranking that reads the strongest candidates side by side, instead of every node the walk liked; on new held-out tasks this kept answer quality level with 27% fewer agent tokens. Links into an opened node are listed on that node (`incoming`), the MCP tool returns YAML, and the tool is presented as the agent's first call. Library callers reading the pack should note the renamed `coverage.finalRankRan` and the new `nodes[].incoming`.
+
 ### Changed (experimental `collect_context`)
 
 - **A final ranking picks which bodies to open.** Body triage is replaced by one decision request that always runs after the walk. The 20 strongest candidates from all hops are read again with an excerpt of their body: one Choice question weighs them against each other (asked twice with the options reversed, and averaged, because the model leans toward the first option), and one Noul per candidate asks whether it holds information the goal needs. Code then opens one body when the Choice gives its top candidate 0.8 or more, up to three otherwise, and none when no candidate fits (`coverage.answerFound: false`). The other candidates are listed, best first, in `runnerUps` (now up to 15). `coverage.bodyTriageRan` is replaced by `coverage.finalRankRan`. On 11 new held-out tasks (5 runs each) this matched the previous pack on score (0.845 vs 0.847) with 27% fewer agent tokens and 10% fewer calls.
