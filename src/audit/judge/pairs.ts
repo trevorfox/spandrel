@@ -5,9 +5,14 @@
  * Spec: `specs/2026-12-18-jev-graph-judges.md` § 4. One `CandidatePair` is one
  * object, so every judgment about it — should-link in both directions, link
  * type in both directions with companion Nouls, same entity, contradiction —
- * goes in ONE request. Questions are asked speculatively: the should-link
- * questions are asked even for already-linked pairs, and `interpret` simply
- * ignores them there.
+ * goes in ONE request. For an already-linked pair code knows before the
+ * request that no missing-link warning can follow, so the should-link and
+ * link-type questions (and `link_types` state) are left out; duplicate and
+ * conflict are still asked.
+ *
+ * Body excerpts are chosen by the rare terms the two nodes share (see
+ * `sharedTerms`), not just the leading paragraphs: a contradiction sits where
+ * both nodes talk about the same specifics, which can be deep in a long body.
  *
  * Wording and thresholds: `./questions/pair.ts`. This file holds the state
  * builder and the truth table.
@@ -37,10 +42,13 @@
 
 import type { ValidationWarning } from "../../compiler/types.js";
 import type { DecisionAnswer, DecisionRequest, DecisionResponse } from "../../traversal/decision-provider.js";
+import { tokenize } from "./candidates.js";
+import { excerptByTerms } from "./excerpt.js";
 import { readNoul, runJudge, type NoulReading } from "./run.js";
 import type { CandidatePair, JudgeGraph, JudgeRunOptions, JudgeRunResult, ObjectJudge } from "./types.js";
 import {
   PAIR_BODY_EXCERPT_CHARS,
+  PAIR_MAX_SHARED_TERMS,
   PAIR_NOUL_NO,
   PAIR_NOUL_YES,
   PAIR_Q,
@@ -67,43 +75,46 @@ export interface PairState {
   link_types?: Record<string, string>;
 }
 
-const TRUNCATION_MARK = "[…]";
+/** Document frequency of each term across the graph, cached per graph. */
+const dfCache = new WeakMap<JudgeGraph["nodes"], Map<string, number>>();
 
-/**
- * Cut `body` at paragraph boundaries so the result stays under `budget`
- * characters. Whole paragraphs are kept in order; when even the first
- * paragraph is over budget it is cut at the last sentence (or word) boundary
- * under budget. A truncated excerpt ends with `[…]` so the reader knows text
- * was dropped. Local helper: a shared `excerpt.ts` is being built separately.
- */
-export function pairBodyExcerpt(body: string, budget = PAIR_BODY_EXCERPT_CHARS): string {
-  const text = body.trim();
-  if (text.length <= budget) return text;
-  const room = Math.max(0, budget - TRUNCATION_MARK.length - 2);
-  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  const kept: string[] = [];
-  let used = 0;
-  for (const p of paragraphs) {
-    const cost = (kept.length ? 2 : 0) + p.length;
-    if (used + cost > room) break;
-    kept.push(p);
-    used += cost;
-  }
-  if (kept.length === 0) {
-    const head = paragraphs[0].slice(0, room);
-    const sentenceEnd = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
-    const wordEnd = head.lastIndexOf(" ");
-    const cut = sentenceEnd > room / 2 ? sentenceEnd + 1 : wordEnd > 0 ? wordEnd : room;
-    kept.push(head.slice(0, cut).trimEnd());
-  }
-  return `${kept.join("\n\n")}\n\n${TRUNCATION_MARK}`;
+function nodeTerms(node: { name: string; description: string; content: string }): Set<string> {
+  return new Set(tokenize(`${node.name}\n${node.description}\n${node.content ?? ""}`));
 }
 
-function nodeState(graph: JudgeGraph, path: string): PairNodeState | null {
+function documentFrequency(graph: JudgeGraph): Map<string, number> {
+  let df = dfCache.get(graph.nodes);
+  if (!df) {
+    df = new Map();
+    for (const node of graph.nodes.values()) {
+      for (const t of nodeTerms(node)) df.set(t, (df.get(t) ?? 0) + 1);
+    }
+    dfCache.set(graph.nodes, df);
+  }
+  return df;
+}
+
+/**
+ * Terms both nodes use, rarest in the graph first (ties alphabetical), capped.
+ * These are the specifics — names, figures, dates — the pair has in common.
+ */
+export function sharedTerms(aPath: string, bPath: string, graph: JudgeGraph, max = PAIR_MAX_SHARED_TERMS): string[] {
+  const a = graph.nodes.get(aPath);
+  const b = graph.nodes.get(bPath);
+  if (!a || !b) return [];
+  const bTerms = nodeTerms(b);
+  const df = documentFrequency(graph);
+  return [...nodeTerms(a)]
+    .filter((t) => bTerms.has(t))
+    .sort((x, y) => (df.get(x) ?? 0) - (df.get(y) ?? 0) || x.localeCompare(y))
+    .slice(0, max);
+}
+
+function nodeState(graph: JudgeGraph, path: string, terms: string[]): PairNodeState | null {
   const node = graph.nodes.get(path);
   if (!node) return null;
   const state: PairNodeState = { path: node.path, name: node.name, description: node.description };
-  const excerpt = pairBodyExcerpt(node.content ?? "");
+  const excerpt = excerptByTerms(node.content ?? "", terms, PAIR_BODY_EXCERPT_CHARS);
   if (excerpt) state.body_excerpt = excerpt;
   return state;
 }
@@ -117,12 +128,13 @@ function declaredTypes(graph: JudgeGraph): Map<string, string | undefined> {
 }
 
 export function buildPairState(pair: CandidatePair, graph: JudgeGraph): PairState | null {
-  const a = nodeState(graph, pair.a);
-  const b = nodeState(graph, pair.b);
+  const terms = sharedTerms(pair.a, pair.b, graph);
+  const a = nodeState(graph, pair.a, terms);
+  const b = nodeState(graph, pair.b, terms);
   if (!a || !b) return null;
   const state: PairState = { a, b };
   const types = declaredTypes(graph);
-  if (types.size > 0) {
+  if (!pair.linked && types.size > 0) {
     state.link_types = Object.fromEntries(
       [...types].map(([stem, d]) => [stem, linkTypeDescription(stem, d)]),
     );
@@ -176,7 +188,7 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
     if (pair.a === pair.b) return null;
     const state = buildPairState(pair, graph);
     if (!state) return null;
-    return { state, questions: pairQuestions(declaredTypes(graph)) };
+    return { state, questions: pairQuestions(declaredTypes(graph), { linked: pair.linked }) };
   },
 
   interpret(pair, res, graph): ValidationWarning[] {

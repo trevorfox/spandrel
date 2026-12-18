@@ -8,6 +8,7 @@
 
 import type { SpandrelNode, ValidationWarning } from "../../compiler/types.js";
 import type { DecisionQuestion, DecisionRequest, DecisionResponse } from "../../traversal/decision-provider.js";
+import { excerptWithFlag } from "./excerpt.js";
 import { readNoul, runJudge, type NoulReading } from "./run.js";
 import type { JudgeGraph, JudgeRunOptions, JudgeRunResult, ObjectJudge } from "./types.js";
 import {
@@ -20,7 +21,8 @@ import {
   NODE_NOUL_NO,
   NODE_NOUL_YES,
   NODE_QUESTION_IDS as Q,
-  NODE_SIBLING_QUESTIONS,
+  NODE_SIBLING_QUESTION_PREFIX,
+  siblingQuestion,
   type NodeFindingSubkind,
 } from "./questions/node.js";
 
@@ -49,7 +51,6 @@ export interface NodeJudgeState {
   };
   /** `description` is omitted when the node has none. */
   parent?: NamedDescription;
-  siblings?: NamedDescription[];
   children?: string[];
 }
 
@@ -62,34 +63,16 @@ function isCurated(node: SpandrelNode | undefined): node is SpandrelNode {
   return node !== undefined && node.kind !== "document";
 }
 
-/**
- * Cut `text` at paragraph boundaries so the result fits in `budget`
- * characters. When even the first paragraph is over budget, cut it at the
- * last sentence end (or word break) inside the budget. Local to this judge;
- * a shared `excerpt.ts` will replace it at merge.
- */
-export function excerptAtParagraphs(text: string, budget: number): { text: string; partial: boolean } {
-  const paragraphs = text
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-  const kept: string[] = [];
-  let used = 0;
-  for (const p of paragraphs) {
-    const cost = (kept.length > 0 ? 2 : 0) + p.length;
-    if (used + cost > budget) break;
-    kept.push(p);
-    used += cost;
-  }
-  if (kept.length === paragraphs.length) return { text: kept.join("\n\n"), partial: false };
-  if (kept.length > 0) return { text: kept.join("\n\n"), partial: true };
-
-  // First paragraph alone is over budget.
-  const head = paragraphs[0].slice(0, budget);
-  const sentenceEnd = Math.max(head.lastIndexOf(". "), head.lastIndexOf(".\n"));
-  if (sentenceEnd > budget / 2) return { text: head.slice(0, sentenceEnd + 1), partial: true };
-  const wordEnd = head.lastIndexOf(" ");
-  return { text: wordEnd > 0 ? head.slice(0, wordEnd) : head, partial: true };
+/** Curated siblings, sorted by path and capped: the order sibling question ids index into. */
+export function siblingsOf(node: SpandrelNode, graph: JudgeGraph): SpandrelNode[] {
+  const parent = node.parent ? graph.nodes.get(node.parent) : undefined;
+  if (!parent) return [];
+  return parent.children
+    .filter((p) => p !== node.path)
+    .map((p) => graph.nodes.get(p))
+    .filter(isCurated)
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .slice(0, NODE_MAX_SIBLINGS);
 }
 
 export function buildNodeState(node: SpandrelNode, graph: JudgeGraph): NodeJudgeState {
@@ -99,23 +82,13 @@ export function buildNodeState(node: SpandrelNode, graph: JudgeGraph): NodeJudge
 
   const body = node.content.trim();
   if (body.length > 0) {
-    const ex = excerptAtParagraphs(body, NODE_BODY_EXCERPT_CHARS);
+    const ex = excerptWithFlag(body, NODE_BODY_EXCERPT_CHARS);
     state.node.body_excerpt = ex.text;
     if (ex.partial) state.node.body_excerpt_is_partial = true;
   }
 
   const parent = node.parent ? graph.nodes.get(node.parent) : undefined;
-  if (parent) {
-    state.parent = named(parent);
-    const siblings = parent.children
-      .filter((p) => p !== node.path)
-      .map((p) => graph.nodes.get(p))
-      .filter(isCurated)
-      .sort((a, b) => a.path.localeCompare(b.path))
-      .slice(0, NODE_MAX_SIBLINGS)
-      .map(named);
-    if (siblings.length > 0) state.siblings = siblings;
-  }
+  if (parent) state.parent = named(parent);
 
   if (node.nodeType === "composite") {
     const children = node.children
@@ -138,7 +111,9 @@ export function buildNodeRequest(node: SpandrelNode, graph: JudgeGraph): Decisio
   if (!isJudgeableNode(node)) return null;
   const state = buildNodeState(node, graph);
   const questions: Record<string, DecisionQuestion> = { ...NODE_CORE_QUESTIONS };
-  if (state.siblings) Object.assign(questions, NODE_SIBLING_QUESTIONS);
+  siblingsOf(node, graph).forEach((sib, i) => {
+    questions[NODE_SIBLING_QUESTION_PREFIX + i] = siblingQuestion(named(sib));
+  });
   if (state.node.body_excerpt) Object.assign(questions, NODE_BODY_QUESTIONS);
   return { state, questions };
 }
@@ -152,9 +127,12 @@ export function buildNodeRequest(node: SpandrelNode, graph: JudgeGraph): Decisio
  * or no answer came back for it.
  */
 export type NodeReadings = Record<
-  "statesClaim" | "listsContents" | "topicLabel" | "distinctFromSiblings" | "agreesWithBody" | "saysWhenToOpen",
+  "statesClaim" | "listsContents" | "topicLabel" | "agreesWithBody" | "saysWhenToOpen",
   NoulReading | "absent"
->;
+> & {
+  /** Names of siblings whose fits-sibling question read "yes". */
+  confusableSiblings: string[];
+};
 
 /**
  * The truth table. Each row is independent, so a node can earn several
@@ -169,7 +147,7 @@ export type NodeReadings = Record<
  * | no           | not yes        | not yes     | no_claim             |
  * | yes/unsettled/absent | any    | any         | —                    |
  *
- * | distinct_from_siblings = no → indistinct   | otherwise —            |
+ * | any fits_sibling_<i>   = yes → indistinct (names those siblings) |
  * | agrees_with_body       = no → body_mismatch| otherwise —            |
  * | says_when_to_open      = no → no_purpose   | otherwise —            |
  *
@@ -183,7 +161,7 @@ export function decideNodeFindings(r: NodeReadings): NodeFindingSubkind[] {
     else if (r.topicLabel === "yes") out.push("topic_label");
     else out.push("no_claim");
   }
-  if (r.distinctFromSiblings === "no") out.push("indistinct");
+  if (r.confusableSiblings.length > 0) out.push("indistinct");
   if (r.agreesWithBody === "no") out.push("body_mismatch");
   if (r.saysWhenToOpen === "no") out.push("no_purpose");
   return out;
@@ -195,20 +173,27 @@ function reading(res: DecisionResponse, id: string): NoulReading | "absent" {
   return readNoul(a.probability, NODE_NOUL_YES, NODE_NOUL_NO);
 }
 
-export function interpretNode(node: SpandrelNode, res: DecisionResponse): ValidationWarning[] {
+export function interpretNode(node: SpandrelNode, res: DecisionResponse, graph: JudgeGraph): ValidationWarning[] {
+  const confusableSiblings = siblingsOf(node, graph)
+    .filter((_, i) => reading(res, NODE_SIBLING_QUESTION_PREFIX + i) === "yes")
+    .map((sib) => sib.name);
   const readings: NodeReadings = {
     statesClaim: reading(res, Q.statesClaim),
     listsContents: reading(res, Q.listsContents),
     topicLabel: reading(res, Q.topicLabel),
-    distinctFromSiblings: reading(res, Q.distinctFromSiblings),
     agreesWithBody: reading(res, Q.agreesWithBody),
     saysWhenToOpen: reading(res, Q.saysWhenToOpen),
+    confusableSiblings,
   };
-  return decideNodeFindings(readings).map((sub) => ({
-    path: node.path,
-    type: "weak_description" as const,
-    message: `[weak_description.judged_${sub}] ${NODE_FINDINGS[sub]}`,
-  }));
+  return decideNodeFindings(readings).map((sub) => {
+    const extra =
+      sub === "indistinct" ? ` Confusable with: ${confusableSiblings.map((n) => `"${n}"`).join(", ")}.` : "";
+    return {
+      path: node.path,
+      type: "weak_description" as const,
+      message: `[weak_description.judged_${sub}] ${NODE_FINDINGS[sub]}${extra}`,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -219,7 +204,7 @@ export const nodeJudge: ObjectJudge<SpandrelNode> = {
   kind: "node",
   objectId: (node) => node.path,
   buildRequest: (node, graph) => buildNodeRequest(node, graph),
-  interpret: (node, res) => interpretNode(node, res),
+  interpret: (node, res, graph) => interpretNode(node, res, graph),
 };
 
 /** Judge every curated node (`kind !== "document"`) with a description. */

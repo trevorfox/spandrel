@@ -14,6 +14,8 @@ export type DecisionQuestion =
   | {
       type: "noul";
       instructions: string;
+      /** Optional concrete descriptions of what a yes and a no mean. */
+      criteria?: { true: string; false: string };
     }
   | {
       type: "score";

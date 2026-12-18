@@ -103,6 +103,10 @@ Flags:
   --severity <level>  (audit) all | advisory | warning (default all)
   --priority          (audit) Print findings as a ranked queue
   --semantic          (audit) Run the missing-link detector (requires \`spandrel embed\` first)
+  --judge             (audit) Run the Jev graph judges (needs TYPESAFE_API_KEY; one request per edge/node/pair)
+  --judge-plan        (audit) Print how many Jev requests --judge would send, then stop
+  --judge-scope <l>   (audit) Judges to run: edges,nodes,pairs (default all)
+  --judge-concurrency <n> (audit) Max in-flight Jev requests (default 8)
   --provider <name>   (embed) local | openai | ollama (default local — no setup required)
   --model <name>      (embed) Override the embedding model name
   --yes               (embed) Skip the cost-confirmation prompt

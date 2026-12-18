@@ -5,7 +5,6 @@ import type { JudgeGraph } from "../src/audit/judge/types.js";
 import {
   buildNodeRequest,
   decideNodeFindings,
-  excerptAtParagraphs,
   judgeNodes,
   nodeJudge,
   type NodeReadings,
@@ -13,7 +12,9 @@ import {
 import {
   NODE_BODY_EXCERPT_CHARS,
   NODE_QUESTION_IDS as Q,
+  NODE_SIBLING_QUESTION_PREFIX as SIB,
 } from "../src/audit/judge/questions/node.js";
+import { excerptWithFlag as excerptAtParagraphs } from "../src/audit/judge/excerpt.js";
 
 // --- fixtures (fictional graph) ---------------------------------------------
 
@@ -97,7 +98,9 @@ function mockProvider(
       calls.push(req);
       const path = (req.state as { node: { path: string } }).node.path;
       const probs: Record<string, number> = {};
-      for (const id of Object.keys(req.questions)) probs[id] = overrides[path]?.[id] ?? fallback;
+      // Sibling questions are phrased so "yes" is the bad case; default them to a clear no.
+      for (const id of Object.keys(req.questions))
+        probs[id] = overrides[path]?.[id] ?? (id.startsWith(SIB) ? 0.05 : fallback);
       return noulRes(probs);
     },
   };
@@ -109,12 +112,17 @@ describe("nodeJudge request shape", () => {
   it("puts every question about a node in one request", () => {
     const req = buildNodeRequest(fixture.nodes.get("/recipes/sourdough")!, fixture)!;
     expect(Object.keys(req.questions).sort()).toEqual(
-      [Q.statesClaim, Q.listsContents, Q.topicLabel, Q.saysWhenToOpen, Q.distinctFromSiblings, Q.agreesWithBody].sort(),
+      [Q.statesClaim, Q.listsContents, Q.topicLabel, Q.saysWhenToOpen, Q.agreesWithBody, `${SIB}0`, `${SIB}1`].sort(),
     );
     for (const q of Object.values(req.questions)) expect(q.type).toBe("noul");
+    // One question per sibling, naming the sibling (sorted by path: Empty, Rye).
+    expect((req.questions[`${SIB}0`] as { instructions: string }).instructions).toContain('"Empty"');
+    expect((req.questions[`${SIB}1`] as { instructions: string }).instructions).toContain(
+      '"Rye", whose own description is "Dense rye loaf baked on Fridays"',
+    );
   });
 
-  it("builds state with node, parent, siblings (curated only) and no empty fields", () => {
+  it("builds state with node and parent, no sibling list, and no empty fields", () => {
     const req = buildNodeRequest(fixture.nodes.get("/recipes/sourdough")!, fixture)!;
     expect(req.state).toEqual({
       node: {
@@ -124,10 +132,6 @@ describe("nodeJudge request shape", () => {
         body_excerpt: "Mix at 6pm.\n\nShape at 8am the day after next.",
       },
       parent: { name: "Recipes", description: "Recipes the shops bake daily, with the timings bakers follow" },
-      siblings: [
-        { name: "Empty" },
-        { name: "Rye", description: "Dense rye loaf baked on Fridays" },
-      ],
     });
   });
 
@@ -137,7 +141,7 @@ describe("nodeJudge request shape", () => {
       node: { path: "/", name: "Bramblewood Bakery", description: "Operating knowledge for a two-shop bakery" },
       children: ["Recipes"],
     });
-    expect(Object.keys(root.questions)).not.toContain(Q.distinctFromSiblings);
+    expect(Object.keys(root.questions).some((id) => id.startsWith(SIB))).toBe(false);
     expect(Object.keys(root.questions)).not.toContain(Q.agreesWithBody);
 
     const recipes = buildNodeRequest(fixture.nodes.get("/recipes")!, fixture)!;
@@ -193,9 +197,9 @@ const allYes: NodeReadings = {
   statesClaim: "yes",
   listsContents: "no",
   topicLabel: "no",
-  distinctFromSiblings: "yes",
   agreesWithBody: "yes",
   saysWhenToOpen: "yes",
+  confusableSiblings: [],
 };
 
 describe("decideNodeFindings truth table", () => {
@@ -218,7 +222,6 @@ describe("decideNodeFindings truth table", () => {
   });
 
   it.each([
-    ["distinctFromSiblings", "indistinct"],
     ["agreesWithBody", "body_mismatch"],
     ["saysWhenToOpen", "no_purpose"],
   ] as const)("%s: no warns %s; unsettled and absent do not", (key, sub) => {
@@ -227,15 +230,19 @@ describe("decideNodeFindings truth table", () => {
     expect(decideNodeFindings({ ...allYes, [key]: "absent" })).toEqual([]);
   });
 
+  it("any confusable sibling warns indistinct", () => {
+    expect(decideNodeFindings({ ...allYes, confusableSiblings: ["Rye"] })).toEqual(["indistinct"]);
+  });
+
   it("independent rows combine", () => {
     expect(
       decideNodeFindings({
         statesClaim: "no",
         listsContents: "yes",
         topicLabel: "no",
-        distinctFromSiblings: "no",
         agreesWithBody: "no",
         saysWhenToOpen: "no",
+        confusableSiblings: ["Rye"],
       }),
     ).toEqual(["contents_list", "indistinct", "body_mismatch", "no_purpose"]);
   });
@@ -250,7 +257,8 @@ describe("nodeJudge.interpret", () => {
       [Q.listsContents]: 0.9,
       [Q.topicLabel]: 0.2,
       [Q.saysWhenToOpen]: 0.9,
-      [Q.distinctFromSiblings]: 0.9,
+      [`${SIB}0`]: 0.1,
+      [`${SIB}1`]: 0.1,
       [Q.agreesWithBody]: 0.9,
     });
     const ws = nodeJudge.interpret(n, res, fixture);
@@ -266,7 +274,8 @@ describe("nodeJudge.interpret", () => {
       [Q.listsContents]: 0.5,
       [Q.topicLabel]: 0.5,
       [Q.saysWhenToOpen]: 0.5,
-      [Q.distinctFromSiblings]: 0.5,
+      [`${SIB}0`]: 0.5,
+      [`${SIB}1`]: 0.5,
       [Q.agreesWithBody]: 0.5,
     });
     expect(nodeJudge.interpret(n, res, fixture)).toEqual([]);
@@ -278,7 +287,8 @@ describe("nodeJudge.interpret", () => {
 describe("judgeNodes", () => {
   it("sends exactly one request per judgeable node, each with all its questions", async () => {
     const provider = mockProvider(0.9, {
-      "/recipes/rye": { [Q.saysWhenToOpen]: 0.1, [Q.distinctFromSiblings]: 0.05 },
+      // Rye's siblings by path: Empty (0), Sourdough (1).
+      "/recipes/rye": { [Q.saysWhenToOpen]: 0.1, [`${SIB}1`]: 0.95 },
     });
     const seen: string[] = [];
     const result = await judgeNodes(fixture, { provider, onRequest: (_k, id) => seen.push(id) });
@@ -296,6 +306,7 @@ describe("judgeNodes", () => {
       "[weak_description.judged_no_purpose]",
     ]);
     expect(result.warnings.every((w) => w.path === "/recipes/rye")).toBe(true);
+    expect(result.warnings[0].message).toContain('Confusable with: "Sourdough"');
   });
 
   it("reports a failed call as a failure, not as a finding", async () => {
@@ -303,7 +314,7 @@ describe("judgeNodes", () => {
       model: "mock",
       async decide(req) {
         if ((req.state as { node: { path: string } }).node.path === "/recipes/rye") throw new Error("boom");
-        return noulRes(Object.fromEntries(Object.keys(req.questions).map((k) => [k, 0.9])));
+        return noulRes(Object.fromEntries(Object.keys(req.questions).map((k) => [k, k.startsWith(SIB) ? 0.05 : 0.9])));
       },
     };
     const result = await judgeNodes(fixture, { provider });

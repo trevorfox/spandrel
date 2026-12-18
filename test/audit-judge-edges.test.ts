@@ -53,7 +53,7 @@ const typedDescribed: SpandrelEdge = {
 const typedOnly: SpandrelEdge = { from: ACME.path, to: NOTE.path, type: "link", linkType: "owned-by" };
 const describedOnly: SpandrelEdge = { from: ACME.path, to: NOTE.path, type: "link", description: "related notes" };
 
-const ALL = [Q.targetFitsType, Q.saysWhy, Q.specific, Q.contradicts];
+const ALL = [Q.targetFitsType, Q.relationContradicted, Q.saysWhy, Q.specific, Q.contradicts];
 
 function noulResponse(probs: Partial<Record<string, number>>): DecisionResponse {
   const answers: DecisionResponse["answers"] = {};
@@ -64,6 +64,7 @@ function noulResponse(probs: Partial<Record<string, number>>): DecisionResponse 
 function readings(over: Partial<EdgeReadings>): EdgeReadings {
   return {
     [Q.targetFitsType]: "unsettled",
+    [Q.relationContradicted]: "unsettled",
     [Q.saysWhy]: "unsettled",
     [Q.specific]: "unsettled",
     [Q.contradicts]: "unsettled",
@@ -111,7 +112,7 @@ describe("edge judge — request shape (one request per edge)", () => {
 
   it("still asks validity when the edge has no description", () => {
     const req = buildEdgeRequest(typedOnly, graph([typedOnly]))!;
-    expect(Object.keys(req.questions)).toEqual([Q.targetFitsType]);
+    expect(Object.keys(req.questions)).toEqual([Q.targetFitsType, Q.relationContradicted]);
     expect((req.state as EdgeState).link).toEqual({ type: "owned-by", type_description: "The team accountable for this thing" });
   });
 
@@ -142,7 +143,13 @@ describe("edge judge — truth table", () => {
   });
 
   it("no warnings for a good edge", () => {
-    const r = readings({ [Q.targetFitsType]: "yes", [Q.saysWhy]: "yes", [Q.specific]: "yes", [Q.contradicts]: "no" });
+    const r = readings({
+      [Q.targetFitsType]: "yes",
+      [Q.relationContradicted]: "no",
+      [Q.saysWhy]: "yes",
+      [Q.specific]: "yes",
+      [Q.contradicts]: "no",
+    });
     expect(interpretEdgeAnswers(typedDescribed, r, g)).toEqual([]);
   });
 
@@ -151,7 +158,7 @@ describe("edge judge — truth table", () => {
     expect(rest).toEqual([]);
     expect(w.type).toBe("link_mismatch");
     expect(w.path).toBe(ACME.path);
-    expect(w.message).toContain("[link_mismatch]");
+    expect(w.message).toContain("[link_mismatch.judged_wrong_kind]");
     expect(w.message).toContain("Blue Squad");
     expect(w.message).toContain(TEAM.path);
   });
@@ -173,10 +180,17 @@ describe("edge judge — truth table", () => {
   }
 
   it("each failure reports independently", () => {
-    const r = readings({ [Q.targetFitsType]: "no", [Q.saysWhy]: "no", [Q.specific]: "no", [Q.contradicts]: "yes" });
+    const r = readings({
+      [Q.targetFitsType]: "no",
+      [Q.relationContradicted]: "yes",
+      [Q.saysWhy]: "no",
+      [Q.specific]: "no",
+      [Q.contradicts]: "yes",
+    });
     const types = interpretEdgeAnswers(typedDescribed, r, g).map((w) => w.message.match(/^\[([^\]]+)\]/)![1]);
     expect(types).toEqual([
-      "link_mismatch",
+      "link_mismatch.judged_wrong_kind",
+      "link_mismatch.judged_contradicted",
       "weak_edge_description.judged_no_reason",
       "weak_edge_description.judged_generic",
       "weak_edge_description.judged_contradicts_target",
@@ -191,6 +205,7 @@ describe("edge judge — truth table", () => {
   it("reads probabilities through the yes/no thresholds, missing answers as unsettled", () => {
     expect(readEdgeAnswers(noulResponse({ [Q.targetFitsType]: 0.1, [Q.saysWhy]: 0.5, [Q.contradicts]: 0.9 }))).toEqual({
       [Q.targetFitsType]: "no",
+      [Q.relationContradicted]: "unsettled",
       [Q.saysWhy]: "unsettled",
       [Q.specific]: "unsettled",
       [Q.contradicts]: "yes",
@@ -222,7 +237,9 @@ describe("judgeEdges", () => {
       const target = (req.state as EdgeState).target.path;
       const p = target === NOTE.path ? 0.05 : 0.95;
       const probs: Record<string, number> = {};
-      for (const id of Object.keys(req.questions)) probs[id] = id === Q.contradicts ? 0.05 : p;
+      // Contradiction questions are phrased so "yes" is the bad case.
+      for (const id of Object.keys(req.questions))
+        probs[id] = id === Q.contradicts || id === Q.relationContradicted ? 0.05 : p;
       return { ...noulResponse(probs), inputTokens: 100 };
     });
     const seen: string[] = [];
@@ -234,7 +251,7 @@ describe("judgeEdges", () => {
     expect(res.failures).toEqual([]);
     const byTarget = new Map(calls.map((c) => [(c.state as EdgeState).target.path, Object.keys(c.questions).sort()]));
     expect(byTarget.get(TEAM.path)).toEqual([...ALL].sort());
-    expect(byTarget.get(NOTE.path)).toEqual([Q.targetFitsType]);
+    expect(byTarget.get(NOTE.path)).toEqual([Q.relationContradicted, Q.targetFitsType].sort());
     expect(seen.sort()).toEqual([
       "/clients/acme-widgets -[owned-by]-> /notes/standup-0412",
       "/clients/acme-widgets -[owned-by]-> /teams/blue-squad",

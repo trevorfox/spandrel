@@ -42,6 +42,9 @@ export const PAIR_NOUL_NO = DEFAULT_NOUL_NO;
  */
 export const PAIR_BODY_EXCERPT_CHARS = 1500;
 
+/** Most shared terms used to pick which body paragraphs go in the excerpts. */
+export const PAIR_MAX_SHARED_TERMS = 12;
+
 /** How a declared link type is described to the model (state and Choice criteria). */
 export function linkTypeDescription(stem: string, description: string | undefined): string {
   return description && description.trim() ? description.trim() : `A "${stem}" relationship.`;
@@ -55,6 +58,10 @@ function refersQuestion(from: Side): DecisionQuestion {
   return {
     type: "noul",
     instructions: `Does \`${from}\` mention or discuss the specific thing that \`${to}\` is about?`,
+    criteria: {
+      true: `\`${from}\` names or discusses the particular person, project, decision or object \`${to}\` describes.`,
+      false: `\`${from}\` only shares a general topic or vocabulary with \`${to}\`.`,
+    },
   };
 }
 
@@ -64,6 +71,10 @@ function needsQuestion(from: Side): DecisionQuestion {
     type: "noul",
     instructions:
       `Would someone reading \`${from}\` in order to act on it need the information in \`${to}\` to do so well?`,
+    criteria: {
+      true: `Acting on \`${from}\` without \`${to}\` would risk a mistake or leave a question \`${to}\` answers.`,
+      false: `\`${to}\` is background a reader of \`${from}\` could skip without acting worse.`,
+    },
   };
 }
 
@@ -93,11 +104,19 @@ function typeFits(from: Side): DecisionQuestion {
 const SAME_ENTITY: DecisionQuestion = {
   type: "noul",
   instructions: "Do `a` and `b` describe the same real-world thing, so that one page could replace the other?",
+  criteria: {
+    true: "Both pages are about one and the same person, project, decision or object.",
+    false: "They are about two different things, even if closely related, such as a project and its client.",
+  },
 };
 
 const CONTRADICT: DecisionQuestion = {
   type: "noul",
   instructions: "Do `a` and `b` state facts about the same subject that cannot both be true?",
+  criteria: {
+    true: "One page states a fact, such as a date, amount, owner or status, that the other page states differently.",
+    false: "The pages agree, or cover different facts, or one simply leaves out something the other says.",
+  },
 };
 
 /**
@@ -108,15 +127,20 @@ const CONTRADICT: DecisionQuestion = {
  * Choice would be degenerate, so only the companion Noul is asked and the
  * single type is the suggestion when it fits.
  */
-export function pairQuestions(linkTypes: Map<string, string | undefined>): Record<string, DecisionQuestion> {
+export function pairQuestions(
+  linkTypes: Map<string, string | undefined>,
+  opts: { linked?: boolean } = {},
+): Record<string, DecisionQuestion> {
   const qs: Record<string, DecisionQuestion> = {
-    [PAIR_Q.aRefersB]: refersQuestion("a"),
-    [PAIR_Q.bRefersA]: refersQuestion("b"),
-    [PAIR_Q.aNeedsB]: needsQuestion("a"),
-    [PAIR_Q.bNeedsA]: needsQuestion("b"),
     [PAIR_Q.sameEntity]: SAME_ENTITY,
     [PAIR_Q.contradict]: CONTRADICT,
   };
+  // An already-linked pair can't get a missing-link warning: skip those questions.
+  if (opts.linked) return qs;
+  qs[PAIR_Q.aRefersB] = refersQuestion("a");
+  qs[PAIR_Q.bRefersA] = refersQuestion("b");
+  qs[PAIR_Q.aNeedsB] = needsQuestion("a");
+  qs[PAIR_Q.bNeedsA] = needsQuestion("b");
   if (linkTypes.size >= 1) {
     qs[PAIR_Q.typeABFits] = typeFits("a");
     qs[PAIR_Q.typeBAFits] = typeFits("b");

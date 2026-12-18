@@ -45,6 +45,7 @@ import {
   EDGE_QUESTION_IDS,
   EDGE_THRESHOLDS,
   TARGET_FITS_TYPE,
+  RELATIONSHIP_CONTRADICTED,
   type EdgeQuestionId,
 } from "./questions/edge.js";
 import { readNoul, runJudge, type NoulReading } from "./run.js";
@@ -113,7 +114,10 @@ export function buildEdgeRequest(edge: SpandrelEdge, graph: JudgeGraph): Decisio
   const state = buildEdgeState(edge, graph);
   if (!state) return null;
   const questions: Record<string, DecisionQuestion> = {};
-  if (state.link.type) questions[EDGE_QUESTION_IDS.targetFitsType] = TARGET_FITS_TYPE;
+  if (state.link.type) {
+    questions[EDGE_QUESTION_IDS.targetFitsType] = TARGET_FITS_TYPE;
+    questions[EDGE_QUESTION_IDS.relationContradicted] = RELATIONSHIP_CONTRADICTED;
+  }
   if (state.link.description) {
     questions[EDGE_QUESTION_IDS.saysWhy] = DESCRIPTION_SAYS_WHY;
     questions[EDGE_QUESTION_IDS.specific] = DESCRIPTION_SPECIFIC;
@@ -132,6 +136,7 @@ function reading(answers: Record<string, DecisionAnswer>, id: EdgeQuestionId): N
 export function readEdgeAnswers(res: DecisionResponse): EdgeReadings {
   return {
     [EDGE_QUESTION_IDS.targetFitsType]: reading(res.answers, EDGE_QUESTION_IDS.targetFitsType),
+    [EDGE_QUESTION_IDS.relationContradicted]: reading(res.answers, EDGE_QUESTION_IDS.relationContradicted),
     [EDGE_QUESTION_IDS.saysWhy]: reading(res.answers, EDGE_QUESTION_IDS.saysWhy),
     [EDGE_QUESTION_IDS.specific]: reading(res.answers, EDGE_QUESTION_IDS.specific),
     [EDGE_QUESTION_IDS.contradicts]: reading(res.answers, EDGE_QUESTION_IDS.contradicts),
@@ -154,7 +159,14 @@ export function interpretEdgeAnswers(
     out.push({
       path: edge.from,
       type: "link_mismatch",
-      message: `[link_mismatch] ${lead}: the target is not the kind of thing a "${edge.linkType}" link points to`,
+      message: `[link_mismatch.judged_wrong_kind] ${lead}: the target is not the kind of thing a "${edge.linkType}" link points to`,
+    });
+  }
+  if (r[EDGE_QUESTION_IDS.relationContradicted] === "yes") {
+    out.push({
+      path: edge.from,
+      type: "link_mismatch",
+      message: `[link_mismatch.judged_contradicted] ${lead}: something in the source or target says this relationship does not hold`,
     });
   }
   if (r[EDGE_QUESTION_IDS.saysWhy] === "no") {

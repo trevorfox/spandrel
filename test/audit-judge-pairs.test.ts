@@ -13,7 +13,8 @@ import type {
   DecisionRequest,
   DecisionResponse,
 } from "../src/traversal/decision-provider.js";
-import { judgePairs, pairBodyExcerpt, pairJudge, shouldLink, type PairState } from "../src/audit/judge/pairs.js";
+import { judgePairs, pairJudge, sharedTerms, shouldLink, type PairState } from "../src/audit/judge/pairs.js";
+import { EXCERPT_ELLIPSIS, excerptByTerms } from "../src/audit/judge/excerpt.js";
 import { PAIR_BODY_EXCERPT_CHARS, PAIR_Q } from "../src/audit/judge/questions/pair.js";
 import type { CandidatePair, JudgeGraph } from "../src/audit/judge/types.js";
 
@@ -111,9 +112,10 @@ describe("pair judge — one request per pair", () => {
     expect(Object.keys(choiceQ.criteria).sort()).toEqual(["owned-by", "uses"]);
   });
 
-  it("asks should-link questions speculatively even for linked pairs", () => {
+  it("asks only duplicate and conflict for an already-linked pair, with no link_types in state", () => {
     const req = pairJudge.buildRequest(pair(CLIENT_PLAYBOOK.a, CLIENT_PLAYBOOK.b, true), graph(TWO_TYPES))!;
-    expect(Object.keys(req.questions)).toEqual(expect.arrayContaining(CORE));
+    expect(Object.keys(req.questions).sort()).toEqual([PAIR_Q.contradict, PAIR_Q.sameEntity].sort());
+    expect((req.state as PairState).link_types).toBeUndefined();
   });
 
   it("skips the type questions when no link types are declared", () => {
@@ -282,26 +284,38 @@ describe("pair judge — duplicate_node and content_conflict", () => {
 
 // --- excerpt helper ---------------------------------------------------------
 
-describe("pairBodyExcerpt", () => {
+describe("term-focused excerpts", () => {
+  const filler = (i: number) => `Background paragraph ${i} about general process and routine. ${"x".repeat(120)}`;
+
   it("returns a short body unchanged", () => {
-    expect(pairBodyExcerpt("  One.\n\nTwo.  ")).toBe("One.\n\nTwo.");
+    expect(excerptByTerms("  One.\n\nTwo.  ", ["two"], 100)).toBe("One.\n\nTwo.");
   });
 
-  it("keeps whole paragraphs under budget and marks the cut", () => {
-    const body = ["a".repeat(40), "b".repeat(40), "c".repeat(40)].join("\n\n");
-    const out = pairBodyExcerpt(body, 100);
-    expect(out).toBe(`${"a".repeat(40)}\n\n${"b".repeat(40)}\n\n[…]`);
-    expect(out.length).toBeLessThanOrEqual(100);
+  it("keeps a deep paragraph with shared terms over leading filler, in order, marking gaps", () => {
+    const body = [
+      "Bluefin is a wholesale client.",
+      ...Array.from({ length: 12 }, (_, i) => filler(i)),
+      "The contract renews on 14 April at $4,800.",
+      filler(99),
+    ].join("\n\n");
+    const out = excerptByTerms(body, ["april", "4,800"], 400);
+    expect(out.length).toBeLessThanOrEqual(400);
+    expect(out.startsWith("Bluefin is a wholesale client.")).toBe(true);
+    expect(out).toContain("The contract renews on 14 April at $4,800.");
+    expect(out).toContain(EXCERPT_ELLIPSIS);
+    expect(out).not.toContain("Background paragraph 0");
   });
 
-  it("cuts an oversized first paragraph at a word boundary", () => {
-    const out = pairBodyExcerpt("word ".repeat(100).trim(), 50);
-    expect(out.length).toBeLessThanOrEqual(50);
-    expect(out.endsWith("word\n\n[…]")).toBe(true);
-  });
-
-  it("stays within the default budget", () => {
-    const body = Array.from({ length: 40 }, (_, i) => `Paragraph ${i} ${"x".repeat(80)}.`).join("\n\n");
-    expect(pairBodyExcerpt(body).length).toBeLessThanOrEqual(PAIR_BODY_EXCERPT_CHARS);
+  it("puts the paragraphs where two pages state the same specifics into the pair state", () => {
+    const g = graph();
+    // Each page has its own filler, so only the real specifics are shared.
+    const longBody = (word: string, fact: string) =>
+      ["Overview.", ...Array.from({ length: 20 }, () => `${word} ${word.toLowerCase().repeat(6)}`), fact].join("\n\n");
+    g.nodes.set("/clients/marlow", node("/clients/marlow", "Marlow", "Marlow Mills, a flour supplier.", longBody("Milling history and sacks.", "Marlow's quarterly volume is 1,200 kg.")));
+    g.nodes.set("/ops/flour", node("/ops/flour", "Flour", "How flour is ordered.", longBody("Ordering checklist and storage.", "We order 900 kg per quarter from Marlow.")));
+    expect(sharedTerms("/clients/marlow", "/ops/flour", g)).toContain("marlow");
+    const state = pairJudge.buildRequest(pair("/clients/marlow", "/ops/flour"), g)!.state as PairState;
+    expect(state.a.body_excerpt).toContain("1,200 kg");
+    expect(state.b.body_excerpt).toContain("900 kg per quarter from Marlow");
   });
 });

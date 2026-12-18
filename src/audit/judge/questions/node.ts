@@ -8,7 +8,7 @@
  * State the questions refer to (paths in backticks):
  *   node     {path, name, description, body_excerpt, body_excerpt_is_partial?}
  *   parent   {name, description}            — omitted for the root
- *   siblings [{name, description}]          — omitted when there are none
+ *   (siblings are named inside their own per-sibling questions, not in state)
  *   children [name]                         — omitted for leaves
  *
  * All questions are Nouls. Each one is a pass/fail property the truth table
@@ -34,21 +34,31 @@ export const NODE_QUESTION_IDS = {
   statesClaim: "states_claim",
   listsContents: "lists_contents",
   topicLabel: "topic_label",
-  distinctFromSiblings: "distinct_from_siblings",
   agreesWithBody: "agrees_with_body",
   saysWhenToOpen: "says_when_to_open",
 } as const;
 
+/**
+ * One question per sibling, id = prefix + index into the judge's
+ * deterministic sibling list (sorted by path, capped at NODE_MAX_SIBLINGS).
+ * Each item gets its own question rather than a lookup into a shared list,
+ * so the answer names the sibling the description is confused with.
+ */
+export const NODE_SIBLING_QUESTION_PREFIX = "fits_sibling_";
+
 export type NodeQuestionId = (typeof NODE_QUESTION_IDS)[keyof typeof NODE_QUESTION_IDS];
 
-const noul = (instructions: string): DecisionQuestion => ({ type: "noul", instructions });
+const noul = (instructions: string, criteria?: { true: string; false: string }): DecisionQuestion =>
+  criteria ? { type: "noul", instructions, criteria } : { type: "noul", instructions };
 
 /** Asked of every judged node. */
 export const NODE_CORE_QUESTIONS: Record<string, DecisionQuestion> = {
   [NODE_QUESTION_IDS.statesClaim]: noul(
-    "Does `node.description` make a statement about what this thing is, does, or decides? " +
-      "Yes: it asserts something, such as \"Acme's renewal is blocked on the security review\". " +
-      "No: it only lists what the node contains, or only names a subject, such as \"Notes about Acme\".",
+    "Does `node.description` make a statement about what this thing is, does, or decides?",
+    {
+      true: "It asserts something about the thing, such as \"Acme's renewal is blocked on the security review\".",
+      false: "It only lists what the node contains, or only names a subject, such as \"Notes about Acme\".",
+    },
   ),
   // Speculative diagnostics: read only when states_claim is "no", to say
   // which way the description falls short.
@@ -59,26 +69,35 @@ export const NODE_CORE_QUESTIONS: Record<string, DecisionQuestion> = {
     "Is `node.description` only a short label naming a subject, with nothing said about that subject?",
   ),
   [NODE_QUESTION_IDS.saysWhenToOpen]: noul(
-    "Does `node.description` tell a reader what this node is for, or when they would want to open it? " +
-      "No: it says what the node covers but gives no hint of the situation or task it serves.",
+    "Does `node.description` tell a reader what this node is for, or when they would want to open it?",
+    {
+      true: "It names the task, decision or situation the node serves, or who should read it.",
+      false: "It says what the node covers but gives no hint of the situation or task it serves.",
+    },
   ),
 };
 
-/** Asked only when the node has siblings in state. */
-export const NODE_SIBLING_QUESTIONS: Record<string, DecisionQuestion> = {
-  [NODE_QUESTION_IDS.distinctFromSiblings]: noul(
-    "Reading only the descriptions, could a reader tell which one is `node.description` and not one of `siblings`? " +
-      "No: the description would fit one or more of the siblings about as well as it fits this node.",
-  ),
-};
+/** Asked once per sibling; the sibling is named in the question itself. */
+export function siblingQuestion(sibling: { name: string; description?: string }): DecisionQuestion {
+  const desc = sibling.description ? `, whose own description is "${sibling.description}"` : "";
+  return noul(
+    `Would \`node.description\` describe the sibling page "${sibling.name}"${desc} about as well as it describes \`node\`?`,
+    {
+      true: "A reader given only this description could not tell whether it belongs to this node or to that sibling.",
+      false: "Something in the description clearly points to this node and not to that sibling.",
+    },
+  );
+}
 
 /** Asked only when the node has body text. */
 export const NODE_BODY_QUESTIONS: Record<string, DecisionQuestion> = {
   [NODE_QUESTION_IDS.agreesWithBody]: noul(
     "Does `node.body_excerpt` agree with `node.description`? " +
-      "Yes: the body is about what the description says and nothing in it conflicts. " +
-      "No: the body is about something else, or states something the description contradicts. " +
       "When `node.body_excerpt_is_partial` is true the body was cut short; a topic missing from the excerpt is not a conflict.",
+    {
+      true: "The body is about what the description says and nothing in it conflicts with the description.",
+      false: "The body is about something else, or states something the description contradicts.",
+    },
   ),
 };
 
@@ -91,7 +110,7 @@ export const NODE_FINDINGS = {
   no_claim:
     "Description does not make a statement about what the thing is or does.",
   indistinct:
-    "Description could fit a sibling node as well as this one; a reader could not pick this node out from its description alone.",
+    "Description would fit a sibling as well as this node; a reader could not pick this node out from its description alone.",
   body_mismatch:
     "Description does not match the body: the body is about something else or contradicts it.",
   no_purpose:

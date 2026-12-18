@@ -32,7 +32,10 @@ import {
   computeContentHash,
   openStore,
 } from "./audit/embeddings-store.js";
-import { findMissingLinks } from "./audit/missing-links.js";
+import { findMissingLinks, type MissingLinkCandidate } from "./audit/missing-links.js";
+import { ALL_JUDGE_SCOPES, parseJudgeScopes, planJudges, runJudges, type JudgeScope } from "./audit/judge/index.js";
+import type { JudgeGraph } from "./audit/judge/types.js";
+import { createJevProvider, type DecisionProvider } from "./traversal/decision-provider.js";
 
 /**
  * The audit-pass warning types. Anything outside this set is a non-audit
@@ -117,6 +120,21 @@ export interface AuditOptions {
    * Default `5`.
    */
   maxCandidatesPerNode?: number;
+  /**
+   * Run the Jev graph judges (`src/audit/judge/`): edge validity and link
+   * description quality, node description quality, and candidate-pair
+   * missing-link / duplicate / conflict checks. Needs `TYPESAFE_API_KEY`
+   * (or `decisionProvider`). One Jev request per judged object.
+   */
+  judge?: boolean;
+  /** Print how many Jev requests `--judge` would send, then stop. No API key needed. */
+  judgePlan?: boolean;
+  /** Which judges to run. Default all: edges, nodes, pairs. */
+  judgeScopes?: JudgeScope[];
+  /** Max in-flight Jev requests. Default 8. */
+  judgeConcurrency?: number;
+  /** Injected provider for tests; defaults to the Jev provider. */
+  decisionProvider?: DecisionProvider;
   /**
    * Optional output sinks for tests. Defaults route to process.stdout/stderr.
    * Tests can pass capturing functions to assert on output without touching
@@ -243,6 +261,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
   await runAuditPass(store, referenceNow, options.rootDir);
 
   let allWarnings = await store.getWarnings();
+  let embeddingCandidates: MissingLinkCandidate[] = [];
 
   // Phase E1 — optional semantic-tier pass. Reads the per-graph embedding
   // store, runs the missing-link detector, and concatenates the resulting
@@ -268,6 +287,43 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
       return { code: 1, warnings: [] };
     }
     allWarnings = [...allWarnings, ...semResult.warnings];
+    embeddingCandidates = semResult.candidates ?? [];
+  }
+
+  // Jev graph judges. `--judge-plan` only counts requests; `--judge` runs them.
+  let judgeFailed = false;
+  if (options.judge || options.judgePlan) {
+    const graph: JudgeGraph = {
+      nodes: new Map((await store.getAllNodes()).map((n) => [n.path, n])),
+      edges: await store.getEdges(),
+      linkTypes: await store.getLinkTypes(),
+    };
+    const scopes = options.judgeScopes ?? ALL_JUDGE_SCOPES;
+    const plan = planJudges(graph, scopes, embeddingCandidates);
+    const total = plan.requests.edges + plan.requests.nodes + plan.requests.pairs;
+    stderr(
+      `judge: ${total} Jev request(s) — edges ${plan.requests.edges}, nodes ${plan.requests.nodes}, pairs ${plan.requests.pairs} (scopes: ${scopes.join(", ")})`,
+    );
+    if (options.judgePlan && !options.judge) return { code: 0, warnings: [] };
+
+    let provider = options.decisionProvider;
+    if (!provider) {
+      try {
+        provider = createJevProvider();
+      } catch (err) {
+        stderr(`--judge: ${(err as Error).message}`);
+        return { code: 1, warnings: [] };
+      }
+    }
+    const result = await runJudges(graph, plan, { provider, concurrency: options.judgeConcurrency });
+    // Judged pairs supersede the raw cosine candidates from --semantic.
+    if (scopes.includes("pairs")) {
+      allWarnings = allWarnings.filter((w) => !(w.type === "missing_link" && w.message.startsWith("[missing_link] ")));
+    }
+    allWarnings = [...allWarnings, ...result.warnings];
+    stderr(`judge: ${result.requests} request(s) sent, ${result.inputTokens} input tokens, ${result.failures.length} failure(s)`);
+    for (const f of result.failures) stderr(`judge: ${f.judge} ${f.objectId} failed: ${f.error}`);
+    judgeFailed = result.failures.length > 0;
   }
 
   const filtered = filterAuditWarnings(allWarnings, {
@@ -291,7 +347,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     } else {
       stdout(renderQueueHuman(queue));
     }
-    return { code: 0, warnings: filtered };
+    return { code: judgeFailed ? 1 : 0, warnings: filtered };
   }
 
   if (format === "json") {
@@ -304,7 +360,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     }
   }
 
-  return { code: 0, warnings: filtered };
+  return { code: judgeFailed ? 1 : 0, warnings: filtered };
 }
 
 /**
@@ -433,6 +489,18 @@ export function parseAuditArgs(argv: string[]): AuditOptions {
         "--max-candidates-per-node",
         a.slice("--max-candidates-per-node=".length),
       );
+    } else if (a === "--judge") {
+      opts.judge = true;
+    } else if (a === "--judge-plan") {
+      opts.judgePlan = true;
+    } else if (a === "--judge-scope") {
+      opts.judgeScopes = parseJudgeScopes(argv[++i] ?? "");
+    } else if (a.startsWith("--judge-scope=")) {
+      opts.judgeScopes = parseJudgeScopes(a.slice("--judge-scope=".length));
+    } else if (a === "--judge-concurrency") {
+      opts.judgeConcurrency = parseIntFlag("--judge-concurrency", argv[++i] ?? "");
+    } else if (a.startsWith("--judge-concurrency=")) {
+      opts.judgeConcurrency = parseIntFlag("--judge-concurrency", a.slice("--judge-concurrency=".length));
     } else if (!a.startsWith("--") && rootDir === undefined) {
       rootDir = a;
     }
@@ -510,7 +578,7 @@ function runSemanticPass(
     similarityThreshold?: number;
     maxCandidatesPerNode?: number;
   },
-): { warnings: ValidationWarning[]; error?: string } {
+): { warnings: ValidationWarning[]; candidates?: MissingLinkCandidate[]; error?: string } {
   const dbPath = path.join(rootDir, "_audit", "embeddings.db");
   if (!fs.existsSync(dbPath)) {
     return {
@@ -579,7 +647,7 @@ function runSemanticPass(
       type: "missing_link" as const,
       message: `[missing_link] Considered linking to ${c.target} (cos ${c.similarity.toFixed(2)})`,
     }));
-    return { warnings };
+    return { warnings, candidates };
   } finally {
     store.close();
   }

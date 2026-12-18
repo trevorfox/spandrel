@@ -1,6 +1,6 @@
 # Jev graph judges — `spandrel audit --judge`
 
-Status: in progress (2026-12-18). Code: `src/audit/judge/`. Contract: `src/audit/judge/types.ts`.
+Status: implemented, not yet tuned against the live API (2026-12-18). Code: `src/audit/judge/`. Contract: `src/audit/judge/types.ts`.
 
 ## Goal
 
@@ -50,3 +50,22 @@ Questions (one request): A refers to what B describes; B refers to what A descri
 ## CLI (integration, after the four judges land)
 
 `spandrel audit --judge [--judge-scope edges,nodes,pairs] [--judge-concurrency N]`. Default scope: all. Prints a request count before running; failures reported separately.
+
+## Decisions made at merge
+
+- **Yes/no definitions go in Noul `criteria`**, not inline in the question text. `DecisionProvider` gained the optional `criteria: { true, false }` field the API accepts.
+- **Node judge: one question per sibling** (`fits_sibling_<i>`, sibling named in the question) instead of one "distinct from siblings" question over a sibling list in state. The warning names the confusable sibling(s); siblings are no longer in state.
+- **Edge judge: two validity questions.** `target_fits_link_type` (is the target the right kind of thing) and `relationship_contradicted` (does either page rule this specific relationship out). Contradiction framing so links whose relationship is simply unstated are not flagged. Subkinds: `link_mismatch.judged_wrong_kind`, `link_mismatch.judged_contradicted`.
+- **Pair judge: linked pairs skip the should-link and link-type questions** (code knows `linked` before the request, so they can't change the outcome); only duplicate and conflict are asked, and `link_types` is left out of state.
+- **Pair excerpts are chosen by shared rare terms** (`sharedTerms`, `excerptByTerms`): the paragraphs where both pages mention the same names, figures or dates, rarest terms first, plus each body's first paragraph. A leading-paragraph cut hid contradictions stated late in long bodies.
+- **One excerpt module** (`judge/excerpt.ts`) for all three judges.
+
+## Measured
+
+`docs/` (59 nodes, bootstrap-stage graph): `--judge-plan` → 461 requests (edges 333, nodes 54, pairs 74). TF-IDF at the default `minScore` 0.12 surfaces 74 pairs, 74% already author-linked — a precision signal for the generator on this graph; re-tune on a mature graph.
+
+## Next
+
+1. Live tuning on `docs/` (public content) with user approval and a budget: read individual answers per question, compare wordings side by side in one request, keep payloads for rerun (`JudgeRunOptions.onRequest`).
+2. Claim-level conflict checks (extract facts, then one Noul per fact against the other page).
+3. Whether `refers=no, needs=yes` (prerequisite-style link) should warn.
