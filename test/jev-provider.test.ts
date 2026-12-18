@@ -117,6 +117,34 @@ describe("createJevProvider", () => {
     });
   });
 
+  it("parses choice answers keyed by option name", async () => {
+    const mockFetch: typeof fetch = vi.fn(async () =>
+      jsonResponse({
+        answers: {
+          pick: {
+            type: "choice",
+            choice: "/docs/b",
+            confidence: 0.6,
+            probabilities: { "/docs/a": 0.2, "/docs/b": 0.8 },
+          },
+        },
+      }),
+    );
+
+    const provider = createJevProvider({ apiKey: "k", fetchImpl: mockFetch });
+    const res = await provider.decide({
+      state: { goal: "g" },
+      questions: {
+        pick: { type: "choice", instructions: "which?", criteria: { "/docs/a": { name: "A" }, "/docs/b": { name: "B" } } },
+      },
+    });
+    expect(res.answers.pick).toEqual({
+      type: "choice",
+      choice: "/docs/b",
+      probabilities: { "/docs/a": 0.2, "/docs/b": 0.8 },
+    });
+  });
+
   it("short-circuits without calling fetch when questions is empty", async () => {
     const mockFetch = vi.fn();
     const provider = createJevProvider({ apiKey: "k", fetchImpl: mockFetch as unknown as typeof fetch });

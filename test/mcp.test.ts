@@ -1,3 +1,4 @@
+import yaml from "js-yaml";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -729,11 +730,12 @@ describe("MCP — collect_context (opt-in decisionProvider)", () => {
       arguments: { start: ["/clients/acme"], goal: "Who leads Acme?" },
     });
     const text = (res.content as Array<{ type: string; text: string }>)[0].text;
-    const pack = JSON.parse(text);
-    expect(pack.nodes.some((n: { path: string }) => n.path === "/clients/acme")).toBe(true);
-    expect(pack.nodes.some((n: { path: string }) => n.path === "/people/jane")).toBe(true);
-    // Hygiene: stripNulls drops null linkDescription on edges.
-    expect(text).not.toContain(": null");
+    // The agent reads YAML, without scores.
+    const pack = yaml.load(text) as { nodes: Array<{ path: string; confidence?: number }> };
+    expect(pack.nodes.some((n) => n.path === "/clients/acme")).toBe(true);
+    expect(pack.nodes.some((n) => n.path === "/people/jane")).toBe(true);
+    expect(pack.nodes.every((n) => n.confidence === undefined)).toBe(true);
+    expect(text).not.toContain("null");
   });
 
   it("returns graceful fallback payload when decisionProvider throws", async () => {

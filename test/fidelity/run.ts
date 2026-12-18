@@ -18,6 +18,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
+import yaml from "js-yaml";
 import { fileURLToPath } from "node:url";
 
 import { loadTaskSet, type Task, type TaskSet } from "./task-set-schema.js";
@@ -57,8 +58,8 @@ function buildSystemPrompt(traverser: TraverserMode, runner: RunnerKind = "claud
     traverser !== "jev"
       ? ""
       : jevFirst
-        ? "\nYour first call must be collect_context(start, goal). Then use the pack: check runnerUps and coverage, and call other tools only for what the pack does not answer.\n"
-        : "\nPrefer collect_context(start, goal) once you know where to start so you can gather a grounded context pack in one call; check runnerUps and coverage, and fall back to get_content, navigate, or search only if needed.\n";
+        ? "\nYour first call must be collect_context(start, goal). Then use the pack: check the other candidates and coverage, and call other tools only for what the pack does not answer.\n"
+        : "\nPrefer collect_context(start, goal) once you know where to start so you can gather a grounded context pack in one call; check the other candidates and coverage, and fall back to get_content, navigate, or search only if needed.\n";
   const serverScope =
     runner === "agy"
       ? `You MUST ONLY use the "${AGY_MCP_SERVER_NAME}" MCP server (never use any other MCP server, shell commands, or local files). `
@@ -449,10 +450,10 @@ function resultText(content: unknown): string {
   return content.map((b) => (b as { text?: string })?.text ?? "").join("");
 }
 
-/** Paths of the nodes a tool result returned, or undefined if it isn't a node list. */
+/** Paths of the nodes a tool result returned (JSON, or collect_context's YAML), or undefined if it isn't a node list. */
 function resultNodePaths(text: string): string[] | undefined {
   try {
-    const parsed = JSON.parse(text) as unknown;
+    const parsed = (text.trimStart().startsWith("{") || text.trimStart().startsWith("[") ? JSON.parse(text) : yaml.load(text)) as unknown;
     const list = Array.isArray(parsed) ? parsed : (parsed as { nodes?: unknown })?.nodes;
     if (!Array.isArray(list)) return undefined;
     return list.map((n) => (n as { path?: unknown })?.path).filter((p): p is string => typeof p === "string");

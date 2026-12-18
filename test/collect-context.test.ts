@@ -28,7 +28,10 @@ const ANON: Actor = { tier: "anonymous" };
 interface MockRule {
   open?: number;
   walk?: number;
-  bodyScore?: { index: number; probs: number[] };
+  /** Final ranking: "holds what the goal needs" probability. Defaults to `open`. */
+  fit?: number;
+  /** Final ranking: Choice weight, normalized across the options. Defaults to `open`. */
+  pick?: number;
 }
 
 /**
@@ -70,24 +73,26 @@ function makeMockProvider(
           answers[key] = { type: "noul", probability: rules[p]?.walk ?? 0.05 };
           continue;
         }
-        const bodyMatch = key.match(/^body_(\d+)$/);
-        if (bodyMatch && state.candidates && q.type === "score") {
-          const idx = Number(bodyMatch[1]);
-          const p = state.candidates[idx]?.path ?? "";
-          const b = rules[p]?.bodyScore ?? { index: 2, probs: [0.05, 0.1, 0.7, 0.15] };
-          answers[key] = {
-            type: "score",
-            score: b.index,
-            index: b.index,
-            probabilities: b.probs,
-            confidence: Math.max(...b.probs),
-          };
+        if (q.type === "choice") {
+          const names = Object.keys(q.criteria);
+          const w = names.map((n) => rules[n]?.pick ?? rules[n]?.open ?? 0.05);
+          const total = w.reduce((x, y) => x + y, 0) || 1;
+          const probabilities = Object.fromEntries(names.map((n, i) => [n, w[i] / total]));
+          const choice = names[w.indexOf(Math.max(...w))];
+          answers[key] = { type: "choice", choice, probabilities };
+          continue;
+        }
+        const fitsMatch = key.match(/^fits_(\d+)$/);
+        const best = req.questions.best;
+        if (fitsMatch && best?.type === "choice") {
+          const p = Object.keys(best.criteria)[Number(fitsMatch[1])] ?? "";
+          answers[key] = { type: "noul", probability: rules[p]?.fit ?? rules[p]?.open ?? 0.05 };
           continue;
         }
         answers[key] =
           q.type === "noul"
             ? { type: "noul", probability: 0.1 }
-            : { type: "score", score: 1, index: 1, probabilities: [0.1, 0.7, 0.1, 0.1], confidence: 0.7 };
+            : { type: "choice", choice: "", probabilities: {} };
       }
 
       return { answers, latencyMs: 1 };
@@ -147,8 +152,8 @@ describe("collectContext", () => {
       description: "Account lead since Q2",
     });
     expect(pack.edges.some((e) => e.to === "/people/jane")).toBe(false);
-    expect(pack.coverage.jevCalls).toBe(1);
-    expect(pack.coverage.bodyTriageRan).toBe(false);
+    expect(pack.coverage.jevCalls).toBe(2); // 1 hop + the final ranking
+    expect(pack.coverage.finalRankRan).toBe(true);
 
     // Traversal state must never contain full markdown bodies.
     const rawState = JSON.stringify(requests[0].state);
@@ -264,7 +269,7 @@ describe("collectContext", () => {
     ]);
   });
 
-  it("runs body-triage pass when opened nodes exceed maxNodes or maxTokens and moves dropped nodes to runnerUps", async () => {
+  it("opens one body when the final Choice is sure, and lists the rest", async () => {
     writeIndex(root, { name: "Root", description: "Root" });
     writeIndex(path.join(root, "docs"), { name: "Docs", description: "Docs" });
     writeIndex(path.join(root, "docs", "a"), { name: "Doc A", description: "Looks great" }, "A".repeat(1200));
@@ -272,25 +277,71 @@ describe("collectContext", () => {
     writeIndex(path.join(root, "docs", "c"), { name: "Doc C", description: "False positive description" }, "C".repeat(1200));
 
     const store = await compile(root);
-    const { provider } = makeMockProvider({
-      "/docs": { open: 0.05 },
-      "/docs/a": { open: 0.85, bodyScore: { index: 3, probs: [0.0, 0.05, 0.15, 0.8] } },
-      "/docs/b": { open: 0.80, bodyScore: { index: 2, probs: [0.05, 0.15, 0.7, 0.1] } },
-      "/docs/c": { open: 0.90, bodyScore: { index: 0, probs: [0.85, 0.1, 0.05, 0.0] } },
+    const { provider, requests } = makeMockProvider({
+      "/docs": { open: 0.05, pick: 0 },
+      "/docs/a": { open: 0.85, pick: 0.9, fit: 0.9 },
+      "/docs/b": { open: 0.8, pick: 0.05, fit: 0.7 },
+      "/docs/c": { open: 0.9, pick: 0.05, fit: 0.1 },
     });
 
     const pack = await collectContext(store, adminPolicy, ANON, provider, {
       start: ["/docs"],
       goal: "Find essential doc",
-      maxNodes: 2,
-      maxTokens: 700, // 2 * 300 = 600 tokens fits; 3 * 300 = 900 triggers triage
       seedWithSearch: false,
     });
 
-    expect(pack.coverage.bodyTriageRan).toBe(true);
-    expect(pack.coverage.jevCalls).toBe(2); // 1 traversal hop + 1 body triage
-    expect(pack.nodes.map((n) => n.path)).toEqual(["/docs/a", "/docs/b"]);
-    expect(pack.runnerUps.some((r) => r.path === "/docs/c")).toBe(true);
+    expect(pack.coverage.finalRankRan).toBe(true);
+    expect(pack.coverage.answerFound).toBe(true);
+    expect(pack.nodes.map((n) => n.path)).toEqual(["/docs/a"]);
+    // Ranked candidates that fit come first, then those that do not.
+    expect(pack.runnerUps.map((r) => r.path).slice(0, 2)).toEqual(["/docs/b", "/docs/c"]);
+
+    // One request: the Choice in both option orders, and one Noul per candidate,
+    // each naming its candidate. The goal is the only state.
+    const final = requests[requests.length - 1];
+    expect(final.state).toEqual({ goal: "Find essential doc" });
+    const best = final.questions.best;
+    const reversed = final.questions.best_reversed;
+    expect(best.type).toBe("choice");
+    expect(reversed.type).toBe("choice");
+    if (best.type !== "choice" || reversed.type !== "choice") return;
+    expect(Object.keys(reversed.criteria)).toEqual(Object.keys(best.criteria).reverse());
+    const fits = Object.entries(final.questions).filter(([k]) => k.startsWith("fits_"));
+    expect(fits).toHaveLength(Object.keys(best.criteria).length);
+    expect(fits[0][1].instructions).toContain(Object.keys(best.criteria)[0]);
+  });
+
+  it("opens up to three bodies when the Choice is not sure", async () => {
+    writeWideGraph(6, 400);
+    const rules: Record<string, MockRule> = {};
+    for (let i = 0; i < 6; i++) rules[`/notes/n${i}`] = { open: 0.6, pick: 1, fit: 0.2 + i / 10 };
+    const { provider } = makeMockProvider(rules, { doneProb: 0.1 });
+
+    const pack = await collectContext(await compile(root), adminPolicy, ANON, provider, {
+      start: ["/notes"],
+      goal: "Summarize the notes",
+      seedWithSearch: false,
+    });
+
+    // Equal Choice probabilities: ties go to the candidate likelier to fit.
+    expect(pack.nodes.map((n) => n.path)).toEqual(["/notes/n5", "/notes/n4", "/notes/n3"]);
+  });
+
+  it("opens nothing when no candidate holds what the goal needs", async () => {
+    writeWideGraph(4, 400);
+    const rules: Record<string, MockRule> = {};
+    for (let i = 0; i < 4; i++) rules[`/notes/n${i}`] = { open: 0.6, fit: 0.1 };
+    const { provider } = makeMockProvider(rules, { doneProb: 0.1 });
+
+    const pack = await collectContext(await compile(root), adminPolicy, ANON, provider, {
+      start: ["/notes"],
+      goal: "Do we sell podcasts?",
+      seedWithSearch: false,
+    });
+
+    expect(pack.nodes).toEqual([]);
+    expect(pack.coverage.answerFound).toBe(false);
+    expect(pack.runnerUps.map((r) => r.path)).toContain("/notes/n0");
   });
 
   it("seeds hop 0 with keyword search hits to catch facts buried only in bodies", async () => {
@@ -513,7 +564,7 @@ describe("collectContext", () => {
     const alice: Actor = { tier: "authenticated", id: "alice", roles: ["r"] };
     const { provider } = makeMockProvider({
       "/patterns/audit": { open: 0.9 },
-      "/patterns/hub": { open: 0.4 }, // runner-up
+      "/patterns/hub": { open: 0.4, fit: 0.1 }, // runner-up
     });
 
     const pack = await collectContext(await compile(root), policy, alice, provider, {
@@ -595,11 +646,11 @@ describe("collectContext", () => {
 
     const listed = pack.nodes.reduce((n, node) => n + node.incoming.links.length, 0) + pack.edges.length;
     expect(listed).toBeLessThanOrEqual(60);
-    // The most relevant hubs are listed in full; the budget runs out on the last.
-    expect(pack.nodes[0].incoming.links).toHaveLength(pack.nodes[0].incoming.total);
-    const last = pack.nodes[pack.nodes.length - 1];
-    expect(last.incoming.links.length).toBeLessThan(last.incoming.total);
-    expect(last.incoming.more).toBe(`get_references('${last.path}', 'incoming')`);
+    // Opened nodes come first in the budget, so their lists are complete and
+    // the cap falls on the links around the candidates.
+    expect(pack.nodes).toHaveLength(3);
+    for (const node of pack.nodes) expect(node.incoming.links).toHaveLength(node.incoming.total);
+    expect(pack.edgesOmitted).toBeGreaterThan(0);
   });
 
   it("gives a packed node with no links into it an explicit zero", async () => {
@@ -747,7 +798,7 @@ describe("collectContext", () => {
     }
   }
 
-  it("bounds the body-triage request however many nodes were opened", async () => {
+  it("bounds the final ranking request however many candidates the walk found", async () => {
     writeWideGraph(40, 20_000);
     const store = await compile(root);
     const rules: Record<string, MockRule> = {};
@@ -757,19 +808,22 @@ describe("collectContext", () => {
     const pack = await collectContext(store, adminPolicy, ANON, provider, {
       start: ["/notes"],
       goal: "Summarize the notes",
-      maxNodes: 8,
       seedWithSearch: false,
     });
 
-    const triage = requests.find((r) => (r.state as { candidates?: unknown[] }).candidates);
-    expect(triage).toBeDefined();
-    expect((triage!.state as { candidates: unknown[] }).candidates.length).toBeLessThanOrEqual(16);
-    expect(JSON.stringify(triage!.state).length).toBeLessThan(60_000);
-    expect(pack.coverage.bodyTriageRan).toBe(true);
-    expect(pack.nodes.length).toBeLessThanOrEqual(8);
+    const final = requests.find((r) => r.questions.best);
+    expect(final).toBeDefined();
+    const best = final!.questions.best;
+    if (best.type !== "choice") throw new Error("expected a choice");
+    expect(Object.keys(best.criteria).length).toBeLessThanOrEqual(20);
+    // Each question stays well inside the provider's per-question limit.
+    expect(JSON.stringify(best).length).toBeLessThan(60_000);
+    expect(JSON.stringify(final!.questions).length).toBeLessThan(200_000);
+    expect(pack.coverage.finalRankRan).toBe(true);
+    expect(pack.nodes.length).toBeLessThanOrEqual(3);
   });
 
-  it("falls back to confidence order when body triage fails", async () => {
+  it("falls back to the walk's order when the final ranking fails", async () => {
     writeWideGraph(12, 4_000);
     const store = await compile(root);
     const rules: Record<string, MockRule> = {};
@@ -778,7 +832,7 @@ describe("collectContext", () => {
     const provider: DecisionProvider = {
       model: "mock",
       async decide(req) {
-        if ((req.state as { candidates?: unknown[] }).candidates) throw new Error("max_tokens_exceeded");
+        if (req.questions.best) throw new Error("max_tokens_exceeded");
         return base.decide(req);
       },
     };
@@ -791,7 +845,8 @@ describe("collectContext", () => {
     });
 
     expect(pack.nodes.map((n) => n.path)).toEqual(["/notes/n11", "/notes/n10", "/notes/n9", "/notes/n8"]);
-    expect(pack.coverage.bodyTriageRan).toBe(false);
+    expect(pack.coverage.finalRankRan).toBe(false);
+    expect(pack.coverage.answerFound).toBeUndefined();
   });
 
   it("leaves prose mentions out of edges because the packed bodies already carry them", async () => {
