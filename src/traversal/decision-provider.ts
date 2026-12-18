@@ -19,6 +19,12 @@ export type DecisionQuestion =
       type: "score";
       instructions: string;
       criteria: string[];
+    }
+  | {
+      type: "choice";
+      instructions: string;
+      /** Option name → description. Option names are sent to the model. */
+      criteria: Record<string, string>;
     };
 
 export type DecisionAnswer =
@@ -36,6 +42,15 @@ export type DecisionAnswer =
       /** Probability distribution aligned with `criteria` indices. */
       probabilities: number[];
       /** Model-reported confidence in [0, 1]. */
+      confidence: number;
+    }
+  | {
+      type: "choice";
+      /** Highest-probability option name. */
+      choice: string;
+      /** Probability per option name; sums to ~1. */
+      probabilities: Record<string, number>;
+      /** Model-reported confidence in [0, 1] (peakedness, not correctness). */
       confidence: number;
     };
 
@@ -204,6 +219,37 @@ function parseAnswer(key: string, question: DecisionQuestion, raw: unknown): Dec
       type: "noul",
       probability: clamp01(val),
     };
+  }
+
+  if (question.type === "choice") {
+    const options = Object.keys(question.criteria);
+    const rawProbs =
+      obj.probabilities && typeof obj.probabilities === "object" && !Array.isArray(obj.probabilities)
+        ? (obj.probabilities as Record<string, unknown>)
+        : {};
+    const probabilities: Record<string, number> = {};
+    for (const opt of options) {
+      const v = rawProbs[opt];
+      probabilities[opt] = typeof v === "number" && Number.isFinite(v) ? clamp01(v) : 0;
+    }
+    let choice = typeof obj.choice === "string" && options.includes(obj.choice) ? obj.choice : undefined;
+    if (choice === undefined) {
+      const best = options.reduce<string | undefined>(
+        (acc, opt) => (acc === undefined || probabilities[opt] > probabilities[acc] ? opt : acc),
+        undefined,
+      );
+      if (best === undefined || probabilities[best] === 0) {
+        throw new DecisionProviderError(
+          `Jev API error: choice answer "${key}" missing both a valid \`choice\` and \`probabilities\``,
+        );
+      }
+      choice = best;
+    }
+    const confidence =
+      typeof obj.confidence === "number" && Number.isFinite(obj.confidence)
+        ? clamp01(obj.confidence)
+        : probabilities[choice];
+    return { type: "choice", choice, probabilities, confidence };
   }
 
   // score

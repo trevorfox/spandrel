@@ -80,7 +80,14 @@ export interface ValidationWarning {
     // nodes that are semantically close but graph-distant (no link-type
     // edge connects them). See `src/audit/missing-links.ts` and the spec
     // at `specs/2026-05-11-phase-e1-missing-link-detection.md`.
-    | "missing_link";                 // pair semantically close, no link edge
+    | "missing_link"                  // pair semantically close, no link edge
+    // --- Judged-tier audit warnings (Jev graph judges) ---
+    // Emitted by `spandrel audit --judge` (src/audit/judge/). Advisory.
+    // Judged node/edge description findings reuse `weak_description` /
+    // `weak_edge_description` with a `[<kind>.judged_<subkind>]` message tag.
+    | "link_mismatch"                 // edge's target doesn't play the role its type/description claims
+    | "duplicate_node"                // two nodes describe the same entity
+    | "content_conflict";             // a pair of nodes states contradictory facts
   message: string;
 }
 

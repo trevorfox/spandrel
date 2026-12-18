@@ -64,6 +64,10 @@ const AUDIT_TYPES = new Set<ValidationWarning["type"]>([
   // Phase E1 — semantic-tier detector. Surfaces only when `--semantic` runs,
   // but the type is in the registry so `--kinds missing_link` works too.
   "missing_link",
+  // Jev graph judges — surface only when `--judge` runs.
+  "link_mismatch",
+  "duplicate_node",
+  "content_conflict",
 ]);
 
 export type AuditFormat = "human" | "json";
