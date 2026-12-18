@@ -7,10 +7,11 @@
       "id": "acme-account-lead",
       "question": "Who is the account lead on the Acme Corp engagement?",
       "must_include": ["Jane Doe"],
-      "must_not_include": ["Rahim"],
+      "must_not_include": [],
       "signals": [
         "names Jane Doe as the account lead explicitly",
-        "states when she took the role or explains the engagement context"
+        "states when she took the role or explains the engagement context",
+        "does not name Rahim Patel as Acme's account lead (mentioning him as Globex's lead is fine)"
       ],
       "max_calls": 5,
       "max_total_tokens": 8000,

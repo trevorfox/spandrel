@@ -140,14 +140,13 @@ describe("collectContext", () => {
     expect(pack.nodes.map((n) => n.path)).toEqual(["/clients/acme", "/people/jane"]);
     expect(pack.nodes[0].content).toContain("Acme Corp engagement details");
     expect(pack.nodes[1].content).toContain("Jane leads enterprise accounts");
-    expect(pack.edges).toEqual([
-      {
-        from: "/clients/acme",
-        to: "/people/jane",
-        linkType: "led-by",
-        description: "Account lead since Q2",
-      },
-    ]);
+    // A link into a packed node is listed on that node, not in the flat edges.
+    expect(pack.nodes[1].incoming.links).toContainEqual({
+      from: "/clients/acme",
+      linkType: "led-by",
+      description: "Account lead since Q2",
+    });
+    expect(pack.edges.some((e) => e.to === "/people/jane")).toBe(false);
     expect(pack.coverage.jevCalls).toBe(1);
     expect(pack.coverage.bodyTriageRan).toBe(false);
 
@@ -229,8 +228,11 @@ describe("collectContext", () => {
     });
 
     expect(pack.nodes.map((n) => n.path)).toEqual(["/patterns/seo-routine", "/clients/initech"]);
-    expect(pack.edges).toHaveLength(1);
-    expect(pack.edges[0].linkType).toBe("applies-pattern");
+    const routine = pack.nodes.find((n) => n.path === "/patterns/seo-routine")!;
+    expect(routine.incoming.links.map((l) => `${l.from} ${l.linkType}`)).toContain(
+      "/clients/initech applies-pattern",
+    );
+    expect(routine.incoming.more).toBeUndefined();
   });
 
   it("returns coverage ledger when no nodes match (negative proof)", async () => {
@@ -522,8 +524,14 @@ describe("collectContext", () => {
     });
 
     expect(pack.nodes.map((n) => n.path)).toEqual(["/patterns/audit"]);
+    const audit = pack.nodes[0];
+    expect(audit.incoming.links.map((l) => `${l.from} ${l.linkType}`)).toContain(
+      "/clients/acme applies-pattern",
+    );
+    // The hidden client's link is neither listed nor counted.
+    expect(audit.incoming.links.some((l) => l.from === "/clients/hidden")).toBe(false);
+    expect(audit.incoming.total).toBe(audit.incoming.links.length);
     const typed = pack.edges.map((e) => `${e.from} ${e.linkType} ${e.to}`);
-    expect(typed).toContain("/clients/acme applies-pattern /patterns/audit");
     expect(typed).toContain("/clients/globex applies-pattern /patterns/hub");
     // Prose mentions to outside nodes are noise; hidden endpoints must not leak.
     expect(pack.edges.some((e) => e.linkType === "mentions")).toBe(false);
@@ -531,7 +539,7 @@ describe("collectContext", () => {
     expect(pack.edgesOmitted).toBe(0);
   });
 
-  it("caps edges around a hub, keeps in-pack edges first, and reports what it omitted", async () => {
+  it("caps a hub's incoming list, counts every link, and gives the follow-up call", async () => {
     writeIndex(root, { name: "Root", description: "Root" });
     writeIndex(path.join(root, "z-owner"), {
       name: "Owner",
@@ -555,9 +563,62 @@ describe("collectContext", () => {
       seedWithSearch: false,
     });
 
-    expect(pack.edges).toHaveLength(60);
-    expect(pack.edges[0]).toMatchObject({ from: "/z-owner", to: "/hub", linkType: "owns" });
-    expect(pack.edgesOmitted).toBe(11);
+    const hub = pack.nodes.find((n) => n.path === "/hub")!;
+    expect(hub.incoming.total).toBe(71); // the owner's link plus 70 items
+    expect(hub.incoming.links).toHaveLength(15);
+    expect(hub.incoming.more).toBe("get_references('/hub', 'incoming')");
+    expect(pack.edgesOmitted).toBe(0);
+  });
+
+  it("shares one link budget across incoming lists and edges", async () => {
+    writeIndex(root, { name: "Root", description: "Root" });
+    const opens: Record<string, { open: number }> = {};
+    for (let h = 0; h < 5; h++) {
+      writeIndex(path.join(root, "hubs", `h${h}`), { name: `Hub ${h}`, description: "Hub" });
+      opens[`/hubs/h${h}`] = { open: 0.9 - h * 0.01 };
+      for (let i = 0; i < 14; i++) {
+        writeIndex(path.join(root, "items", `h${h}-i${i}`), {
+          name: `Item ${h}-${i}`,
+          description: "Item",
+          links: [{ to: `/hubs/h${h}`, type: "part-of", description: `Part ${i}` }],
+        });
+      }
+    }
+    const { provider } = makeMockProvider(opens);
+
+    const pack = await collectContext(await compile(root), adminPolicy, ANON, provider, {
+      start: ["/hubs/h0", "/hubs/h1", "/hubs/h2", "/hubs/h3", "/hubs/h4"],
+      goal: "hubs",
+      maxHops: 1,
+      seedWithSearch: false,
+    });
+
+    const listed = pack.nodes.reduce((n, node) => n + node.incoming.links.length, 0) + pack.edges.length;
+    expect(listed).toBeLessThanOrEqual(60);
+    // The most relevant hubs are listed in full; the budget runs out on the last.
+    expect(pack.nodes[0].incoming.links).toHaveLength(pack.nodes[0].incoming.total);
+    const last = pack.nodes[pack.nodes.length - 1];
+    expect(last.incoming.links.length).toBeLessThan(last.incoming.total);
+    expect(last.incoming.more).toBe(`get_references('${last.path}', 'incoming')`);
+  });
+
+  it("gives a packed node with no links into it an explicit zero", async () => {
+    writeIndex(root, { name: "Root", description: "Root" });
+    writeIndex(path.join(root, "tools"), { name: "Tools", description: "Tools" });
+    writeIndex(path.join(root, "tools", "metaview"), { name: "Metaview", description: "A tool" }, "Body.");
+    const { provider } = makeMockProvider({ "/tools/metaview": { open: 0.9 } });
+
+    const pack = await collectContext(await compile(root), adminPolicy, ANON, provider, {
+      start: ["/tools/metaview"],
+      goal: "who uses metaview",
+      maxHops: 1,
+      seedWithSearch: false,
+    });
+
+    const node = pack.nodes.find((n) => n.path === "/tools/metaview")!;
+    expect(node.incoming.links.every((l) => l.from === "/tools")).toBe(true);
+    expect(node.incoming.total).toBe(node.incoming.links.length);
+    expect(node.incoming.more).toBeUndefined();
   });
 
   it("reports coverage it left out of the listing and candidates it never inspected", async () => {
@@ -766,16 +827,13 @@ describe("collectContext", () => {
     });
 
     // Acme -> Jane: the typed `led-by` link stays; the prose mention of Jane does not.
-    expect(pack.edges.filter((e) => e.from === "/clients/acme" && e.to === "/people/jane")).toEqual([
-      {
-        from: "/clients/acme",
-        to: "/people/jane",
-        linkType: "led-by",
-        description: "Account lead",
-      },
+    const jane = pack.nodes.find((n) => n.path === "/people/jane")!;
+    expect(jane.incoming.links.filter((l) => l.from === "/clients/acme")).toEqual([
+      { from: "/clients/acme", linkType: "led-by", description: "Account lead" },
     ]);
     // Acme -> Bob is only a prose link, and it is already in Acme's packed body.
     expect(pack.edges.some((e) => e.linkType === "mentions")).toBe(false);
+    expect(pack.nodes.some((n) => n.incoming.links.some((l) => l.linkType === "mentions"))).toBe(false);
     expect(pack.nodes.find((n) => n.path === "/clients/acme")!.content).toContain("[Other](/people/bob)");
   });
 });

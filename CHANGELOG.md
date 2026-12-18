@@ -4,6 +4,15 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Changed (experimental `collect_context`)
+
+- **Links into an opened node are listed on that node.** Each `nodes[]` entry in a context pack now has `incoming`: `{ total, links, more? }`, the typed links pointing at it with the full visible count, at most 15 listed, and `more` (the exact `get_references` call) when the list is partial. `edges` now holds only the other typed links (out of opened nodes, and to and from runner-ups). Incoming lists and `edges` share the existing 60-link budget, so pack size is unchanged; when a pack is trimmed to fit, incoming lists are shortened (weakest node first) before whole nodes are dropped. Library callers reading `edges` for links into packed nodes should read `nodes[].incoming` instead. New exported types: `IncomingLink`, `IncomingLinks`.
+- **`collect_context` is presented as the first call.** With `--jev`, the server instructions and the tool description now tell the agent to call `collect_context` first for most questions (goal = the question, start = `/` or a known path), with `context("/")` for browsing. The previous wording ("when you know where to start, prefer…") left the tool unused in most runs.
+
+### Added (harness)
+
+- **`SPANDREL_FIDELITY_JEV_FIRST=1`** makes the task-fidelity agent's first call `collect_context`, so A/B runs of the pack's shape are not diluted by runs that never open a pack.
+
 ## [0.14.0] — 2026-12-16
 
 Access fixes, leaner MCP responses, and experimental guided traversal. Keyword search, `navigate`, `get_references`, REST, and `publish` no longer reveal body text, inline-link text, or the descriptions of nodes a reader can see only at `exists`. `spandrel dev` now listens on `127.0.0.1` by default. MCP link entries drop repeated neighbour descriptions, which cuts `context()` output 20–47% on real graphs; MCP consumers and custom `AccessPolicy` implementations should read the breaking notes below. The opt-in `collect_context` tool (`spandrel mcp --jev`) is new and experimental.

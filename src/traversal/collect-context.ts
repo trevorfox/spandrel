@@ -64,6 +64,27 @@ export interface PackedNode {
   content: string;
   confidence: number;
   via?: string;
+  /**
+   * Typed links pointing at this node ("where is it used"), grouped here
+   * instead of in `edges`. `total` counts every visible one; when `links` is
+   * shorter, `more` gives the exact call for the full list.
+   */
+  incoming: IncomingLinks;
+}
+
+/** A packed node before its incoming links are attached. */
+type OpenedNode = Omit<PackedNode, "incoming">;
+
+export interface IncomingLink {
+  from: string;
+  linkType: string | null;
+  description: string | null;
+}
+
+export interface IncomingLinks {
+  total: number;
+  links: IncomingLink[];
+  more?: string;
 }
 
 export interface PackedEdge {
@@ -102,9 +123,9 @@ export interface ContextPack {
   start: string[];
   nodes: PackedNode[];
   /**
-   * Links among packed nodes, then typed links joining packed nodes and
-   * runner-ups to anything else the actor can see. An endpoint missing from
-   * `nodes` was not opened.
+   * Typed links that do not point at a packed node: links out of packed nodes,
+   * and links to and from runner-ups. Links into a packed node are in that
+   * node's `incoming`. An endpoint missing from `nodes` was not opened.
    */
   edges: PackedEdge[];
   /** Links left out of `edges` by the cap. Non-zero means `edges` is partial. */
@@ -140,7 +161,10 @@ const HIGH_WALK_VETO = 0.75;
 const MAX_FRONTIER_PER_HOP = 40;
 const MAX_SEARCH_SEEDS = 5;
 const MAX_RUNNER_UPS = 10;
+/** Shared budget for `edges` plus every packed node's `incoming.links`. */
 const MAX_EDGES = 60;
+/** Incoming links listed per packed node before `more` takes over. */
+const MAX_INCOMING_PER_NODE = 15;
 const MAX_COVERAGE_ITEMS = 50;
 const BODY_TRIAGE_EXCERPT_CHARS = 6_000;
 /** Total body excerpt sent in one triage request; the provider rejects very large requests. */
@@ -471,7 +495,7 @@ export async function collectContext(
 
   // --- Resolve bodies (enforcing "content" access level) ---
   const sortedSelected = Array.from(selected.values()).sort((a, b) => b.confidence - a.confidence);
-  const opened: PackedNode[] = [];
+  const opened: OpenedNode[] = [];
 
   for (const entry of sortedSelected) {
     const node = await store.getNode(entry.path);
@@ -499,7 +523,7 @@ export async function collectContext(
   }
 
   // --- Optional body-triage pass (only if over maxNodes or maxTokens) ---
-  let packedNodes: PackedNode[] = opened;
+  let packedNodes: OpenedNode[] = opened;
   let bodyTriageRan = false;
   const totalTokens = opened.reduce((sum, n) => sum + estimateTokens(n.content), 0);
 
@@ -562,7 +586,7 @@ export async function collectContext(
 
     scored.sort((a, b) => b.priority - a.priority || b.node.confidence - a.node.confidence);
 
-    const kept: PackedNode[] = [];
+    const kept: OpenedNode[] = [];
     let usedTokens = 0;
 
     for (const item of scored) {
@@ -597,13 +621,17 @@ export async function collectContext(
     .slice(0, MAX_RUNNER_UPS)
     .map((r) => ({ ...r, confidence: round3(r.confidence) }));
 
-  const { edges, edgesOmitted } = await collectEdges(
+  const { edges, edgesOmitted, incoming } = await collectEdges(
     store,
     policy,
     actor,
     packedNodes.map((n) => n.path),
     runnerUps.map((r) => r.path),
   );
+  const nodesWithIncoming: PackedNode[] = packedNodes.map((n) => ({
+    ...n,
+    incoming: incoming.get(n.path) ?? { total: 0, links: [] },
+  }));
 
   const bySource: CoverageEntry[] = Array.from(coverageMap.entries()).map(([source, inspected]) => ({
     source,
@@ -613,7 +641,7 @@ export async function collectContext(
   return {
     goal,
     start: startPaths,
-    nodes: packedNodes,
+    nodes: nodesWithIncoming,
     edges,
     edgesOmitted,
     runnerUps,
@@ -633,15 +661,18 @@ export async function collectContext(
 // --- Helpers -------------------------------------------------------------
 
 /**
- * Gather the links a reader needs to place the pack: every link among packed
- * nodes, plus typed links between packed/runner-up nodes and the rest of the
- * graph. Keeping the second group answers "where is X used?" without a
- * `get_references` call per node. Prose `mentions` are skipped everywhere: they
- * are links written in a body, so the packed bodies already carry the ones
- * between packed nodes.
+ * Gather the links a reader needs to place the pack. Links into a packed node
+ * are grouped on that node (`incoming`), so "where is X used?" is answered on X
+ * with a count that shows whether the list is complete. Every other typed link
+ * touching a packed node or runner-up goes in the flat `edges` list. Prose
+ * `mentions` are skipped everywhere: they are links written in a body, so the
+ * packed bodies already carry the ones between packed nodes.
  *
- * Both path lists arrive most-relevant first, and the cap keeps that order, so
- * a busy hub low in the pack cannot crowd out links on the nodes that matter.
+ * Both path lists arrive most-relevant first. Links are listed in that order
+ * against one shared budget (`MAX_EDGES`), with at most
+ * `MAX_INCOMING_PER_NODE` per node, so a busy hub low in the pack cannot crowd
+ * out links on the nodes that matter. `incoming.total` always counts every
+ * visible link, listed or not.
  */
 async function collectEdges(
   store: GraphStore,
@@ -649,7 +680,7 @@ async function collectEdges(
   actor: Actor,
   packedPaths: string[],
   runnerUpPaths: string[],
-): Promise<{ edges: PackedEdge[]; edgesOmitted: number }> {
+): Promise<{ edges: PackedEdge[]; edgesOmitted: number; incoming: Map<string, IncomingLinks> }> {
   const packed = new Set(packedPaths);
   const relevance = new Map([...packedPaths, ...runnerUpPaths].map((p, i) => [p, i]));
   const rankOf = (e: { from: string; to: string }) =>
@@ -682,18 +713,45 @@ async function collectEdges(
         linkType: e.linkType ?? null,
         description: e.description ?? null,
       },
-      rank: packed.has(e.from) && packed.has(e.to) ? -1 : rankOf(e),
+      // Into a packed node: ranked by that node, since it is listed there.
+      rank: packed.has(e.to) ? relevance.get(e.to)! : rankOf(e),
     });
   }
+  ranked.sort((a, b) => a.rank - b.rank || a.edge.from.localeCompare(b.edge.from));
 
-  const edges = ranked
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ edge }) => edge);
+  const incoming = new Map<string, IncomingLinks>(
+    packedPaths.map((p) => [p, { total: 0, links: [] }]),
+  );
+  const edges: PackedEdge[] = [];
+  let listed = 0;
+  let edgesOmitted = 0;
+  for (const { edge } of ranked) {
+    const group = incoming.get(edge.to);
+    if (group) {
+      group.total++;
+      if (listed < MAX_EDGES && group.links.length < MAX_INCOMING_PER_NODE) {
+        group.links.push({ from: edge.from, linkType: edge.linkType, description: edge.description });
+        listed++;
+      }
+    } else if (listed < MAX_EDGES) {
+      edges.push(edge);
+      listed++;
+    } else {
+      edgesOmitted++;
+    }
+  }
+  for (const [p, group] of incoming) setIncomingMore(p, group);
 
-  return {
-    edges: edges.slice(0, MAX_EDGES),
-    edgesOmitted: Math.max(0, edges.length - MAX_EDGES),
-  };
+  return { edges, edgesOmitted, incoming };
+}
+
+/** Set or clear `more` so it is present exactly when `links` is partial. */
+export function setIncomingMore(path: string, group: IncomingLinks): void {
+  if (group.links.length < group.total) {
+    group.more = `get_references('${path.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}', 'incoming')`;
+  } else {
+    delete group.more;
+  }
 }
 
 const STOPWORDS = new Set(

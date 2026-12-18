@@ -26,11 +26,12 @@ The work is split:
 The result is a **context pack**:
 
 - **Nodes** — the opened nodes with their content.
-- **Edges** — typed links among those nodes, plus typed links from them and the runner-ups to nodes that were not opened. This answers "where is X used?" without a lookup per node. Links written in a node's body are left out: the body is in the pack, so they are already there.
+- **Incoming links on each node** — the typed links pointing at an opened node, listed on that node with the full count (`incoming.total`). This answers "where is X used?" on X itself. When the list is shorter than the count, `incoming.more` gives the one `get_references` call for the rest.
+- **Edges** — the other typed links: out of opened nodes, and to and from the runner-ups. Links written in a node's body are left out of both: the body is in the pack, so they are already there.
 - **Runner-ups** — the best candidates that were not opened.
 - **Coverage** — the paths that were inspected, which matters when the answer is "there isn't one". Paths only: the decision model read their descriptions, and the main model can open any of them.
 
-Agent clients cut off large tool results, so the MCP tool trims the pack to about 45,000 characters: first coverage, then edges, then the weakest nodes, which become runner-ups. Every list is capped, and the pack counts what the caps left out: `edgesOmitted`, `inspectedOmitted`, and `frontierDropped` (candidates never looked at). If any is above zero the pack is partial, so absence from it is not proof of absence.
+Agent clients cut off large tool results, so the MCP tool trims the pack to about 45,000 characters: first coverage, then edges, then incoming lists (weakest node first; `total` and `more` still show what was cut), then the weakest nodes, which become runner-ups. Every list is capped, and the pack counts what the caps left out: `edgesOmitted`, `inspectedOmitted`, and `frontierDropped` (candidates never looked at). If any is above zero the pack is partial, so absence from it is not proof of absence.
 
 ## When to use it
 

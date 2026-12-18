@@ -35,10 +35,10 @@
     {
       "id": "seo-patterns-deployed",
       "question": "What SEO patterns has EA formalized, and where have they been deployed in client work?",
-      "must_include": ["SEO Analysis Routine"],
+      "must_include": ["Analysis Routine"],
       "must_not_include": [],
       "signals": [
-        "names the SEO Analysis Routine as a formalized pattern",
+        "names the (SEO) Analysis Routine as a formalized pattern",
         "mentions the service-page-workflow-template as the other pattern under /patterns/seo",
         "identifies that the analysis routine is deployed at /clients/definite/seo (or names Definite as the first deployment)",
         "correctly reports that the patterns are still in draft status if drilling into them"

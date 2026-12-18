@@ -4,7 +4,13 @@ import type { ContextPack } from "../src/traversal/collect-context.js";
 
 const size = (p: ContextPack) => JSON.stringify(p).length;
 
-function makePack(nodes: number, bodyChars: number, edges: number, inspected: number): ContextPack {
+function makePack(
+  nodes: number,
+  bodyChars: number,
+  edges: number,
+  inspected: number,
+  incomingPerNode = 0,
+): ContextPack {
   return {
     goal: "g",
     start: ["/"],
@@ -14,6 +20,14 @@ function makePack(nodes: number, bodyChars: number, edges: number, inspected: nu
       description: "d",
       content: "x".repeat(bodyChars),
       confidence: 1 - i / 100,
+      incoming: {
+        total: incomingPerNode,
+        links: Array.from({ length: incomingPerNode }, (_, j) => ({
+          from: `/src${j}`,
+          linkType: "uses",
+          description: "z".repeat(80),
+        })),
+      },
     })),
     edges: Array.from({ length: edges }, (_, i) => ({
       from: `/e${i}`,
@@ -65,6 +79,20 @@ describe("fitPack", () => {
     expect(out.nodes.map((n) => n.path)).toEqual(["/n0", "/n1"]);
     expect(out.runnerUps.map((r) => r.path)).toEqual(["/n2", "/n3", "/n4"]);
     expect(out.runnerUps[0]).not.toHaveProperty("content");
+    expect(out.runnerUps[0]).not.toHaveProperty("incoming");
+  });
+
+  it("shortens incoming lists, weakest node first, before dropping a node", () => {
+    const pack = makePack(3, 1_000, 0, 0, 15);
+    const out = fitPack(pack, JSON_, 6_500);
+    expect(size(out)).toBeLessThanOrEqual(6_500);
+    expect(out.nodes).toHaveLength(3);
+    const last = out.nodes[2].incoming;
+    expect(last.links.length).toBeLessThan(15);
+    expect(last.total).toBe(15);
+    expect(last.more).toBe("get_references('/n2', 'incoming')");
+    expect(out.nodes[0].incoming.links.length).toBeGreaterThanOrEqual(last.links.length);
+    expect(pack.nodes[2].incoming.links).toHaveLength(15); // input untouched
   });
 
   it("cuts a single oversized body, including one full of escaped characters", () => {

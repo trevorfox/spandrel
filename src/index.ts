@@ -88,6 +88,8 @@ export type {
   CollectContextOptions,
   ContextPack,
   PackedNode,
+  IncomingLink,
+  IncomingLinks,
   PackedEdge,
   FrontierSummary,
   CoverageEntry,
