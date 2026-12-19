@@ -1,5 +1,6 @@
 /**
- * Node judge — is a node's description any good?
+ * Node judge — is a node's description any good, and does its frontmatter
+ * agree with its body?
  *
  * Spec: `specs/2026-12-18-jev-graph-judges.md` § "2. Node judge".
  * One Jev request per node (the bundling rule); wording and thresholds live in
@@ -9,12 +10,16 @@
 import type { SpandrelNode, ValidationWarning } from "../../compiler/types.js";
 import type { DecisionQuestion, DecisionRequest, DecisionResponse } from "../../traversal/decision-provider.js";
 import { excerptWithFlag } from "./excerpt.js";
+import { recordFields } from "./fields.js";
 import { readNoul, runJudge, type NoulReading } from "./run.js";
 import type { JudgeGraph, JudgeRunOptions, JudgeRunResult, ObjectJudge } from "./types.js";
 import {
   NODE_BODY_EXCERPT_CHARS,
   NODE_BODY_QUESTIONS,
+  NODE_BODY_WITH_FIELDS_CHARS,
   NODE_CORE_QUESTIONS,
+  NODE_FIELD_CONTRADICTED_PREFIX,
+  NODE_FIELD_OUTDATED_PREFIX,
   NODE_FINDINGS,
   NODE_MAX_CHILDREN,
   NODE_MAX_SIBLINGS,
@@ -22,6 +27,7 @@ import {
   NODE_NOUL_YES,
   NODE_QUESTION_IDS as Q,
   NODE_SIBLING_QUESTION_PREFIX,
+  fieldQuestions,
   siblingQuestion,
   type NodeFindingSubkind,
 } from "./questions/node.js";
@@ -82,7 +88,8 @@ export function buildNodeState(node: SpandrelNode, graph: JudgeGraph): NodeJudge
 
   const body = node.content.trim();
   if (body.length > 0) {
-    const ex = excerptWithFlag(body, NODE_BODY_EXCERPT_CHARS);
+    const budget = recordFields(node).length > 0 ? NODE_BODY_WITH_FIELDS_CHARS : NODE_BODY_EXCERPT_CHARS;
+    const ex = excerptWithFlag(body, budget);
     state.node.body_excerpt = ex.text;
     if (ex.partial) state.node.body_excerpt_is_partial = true;
   }
@@ -114,7 +121,14 @@ export function buildNodeRequest(node: SpandrelNode, graph: JudgeGraph): Decisio
   siblingsOf(node, graph).forEach((sib, i) => {
     questions[NODE_SIBLING_QUESTION_PREFIX + i] = siblingQuestion(named(sib));
   });
-  if (state.node.body_excerpt) Object.assign(questions, NODE_BODY_QUESTIONS);
+  if (state.node.body_excerpt) {
+    Object.assign(questions, NODE_BODY_QUESTIONS);
+    recordFields(node).forEach((field, i) => {
+      const q = fieldQuestions(field);
+      questions[NODE_FIELD_CONTRADICTED_PREFIX + i] = q.contradicted;
+      questions[NODE_FIELD_OUTDATED_PREFIX + i] = q.outdated;
+    });
+  }
   return { state, questions };
 }
 
@@ -174,6 +188,27 @@ function reading(res: DecisionResponse, id: string): NoulReading | "absent" {
   return readNoul(a.probability, NODE_NOUL_YES, NODE_NOUL_NO);
 }
 
+/**
+ * One `content_conflict` per node, naming every frontmatter field the body
+ * disagrees with. Either field question reading "yes" is enough.
+ */
+function fieldFindings(node: SpandrelNode, res: DecisionResponse): ValidationWarning[] {
+  const stale = recordFields(node).filter(
+    (_, i) =>
+      reading(res, NODE_FIELD_CONTRADICTED_PREFIX + i) === "yes" ||
+      reading(res, NODE_FIELD_OUTDATED_PREFIX + i) === "yes",
+  );
+  if (stale.length === 0) return [];
+  const said = stale.map((f) => `${f.key}: ${JSON.stringify(f.value)}`).join(", ");
+  return [
+    {
+      path: node.path,
+      type: "content_conflict",
+      message: `[content_conflict.judged_frontmatter] Frontmatter says ${said}, but the body says otherwise; one of them is out of date.`,
+    },
+  ];
+}
+
 export function interpretNode(node: SpandrelNode, res: DecisionResponse, graph: JudgeGraph): ValidationWarning[] {
   const confusableSiblings = siblingsOf(node, graph)
     .filter((_, i) => reading(res, NODE_SIBLING_QUESTION_PREFIX + i) === "yes")
@@ -187,7 +222,7 @@ export function interpretNode(node: SpandrelNode, res: DecisionResponse, graph: 
     saysWhenToOpen: reading(res, Q.saysWhenToOpen),
     confusableSiblings,
   };
-  return decideNodeFindings(readings).map((sub) => {
+  const descriptionFindings = decideNodeFindings(readings).map((sub) => {
     const extra =
       sub === "indistinct" ? ` Confusable with: ${confusableSiblings.map((n) => `"${n}"`).join(", ")}.` : "";
     return {
@@ -196,6 +231,7 @@ export function interpretNode(node: SpandrelNode, res: DecisionResponse, graph: 
       message: `[weak_description.judged_${sub}] ${NODE_FINDINGS[sub]}${extra}`,
     };
   });
+  return [...descriptionFindings, ...fieldFindings(node, res)];
 }
 
 // ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@
  *   parent   {name, description}            — omitted for the root
  *   (siblings are named inside their own per-sibling questions, not in state)
  *   children [name]                         — omitted for leaves
+ *   (frontmatter fields are likewise named inside their own questions)
  *
  * All questions are Nouls. Each one is a pass/fail property the truth table
  * reads as yes / no / unsettled; a Score's position would add a middle level
@@ -21,6 +22,12 @@ import { DEFAULT_NOUL_NO, DEFAULT_NOUL_YES } from "../run.js";
 
 /** Body excerpt budget, in characters. Cut at paragraph boundaries. */
 export const NODE_BODY_EXCERPT_CHARS = 1500;
+/**
+ * Budget when the node has frontmatter fields to compare: the paragraph that
+ * disagrees with a field is often well down the page, and a fact the model
+ * never saw cannot be flagged.
+ */
+export const NODE_BODY_WITH_FIELDS_CHARS = 8000;
 /** Most siblings sent in state (sorted by path, so the cut is stable). */
 export const NODE_MAX_SIBLINGS = 30;
 /** Most child names sent in state. */
@@ -109,6 +116,40 @@ export const NODE_BODY_QUESTIONS: Record<string, DecisionQuestion> = {
     },
   ),
 };
+
+export const NODE_FIELD_CONTRADICTED_PREFIX = "field_contradicted_";
+export const NODE_FIELD_OUTDATED_PREFIX = "field_outdated_";
+
+/**
+ * Asked once per frontmatter field, when the node has body text. The field is
+ * named in the question, so it cannot sway the description questions.
+ *
+ * Two judgments: `contradicted` catches a different owner, price or date;
+ * `outdated` catches a stage the body has moved past without naming it
+ * ("lost" above "we are waiting for their reply"), which `contradicted`
+ * alone misses.
+ */
+export function fieldQuestions(field: { key: string; value: string }): {
+  contradicted: DecisionQuestion;
+  outdated: DecisionQuestion;
+} {
+  const record = `The team that keeps this page records its \`${field.key}\` as ${JSON.stringify(field.value)}.`;
+  return {
+    contradicted: noul(`${record} Does \`node.body_excerpt\` say something that contradicts that record?`, {
+      true: "The body says the current value is something else, in the same sense the team uses the field.",
+      false:
+        "The body agrees, does not address it, only mentions an earlier value or a proposal, " +
+        "or uses the field's word about something other than this record.",
+    }),
+    outdated: noul(
+      `${record} Does \`node.body_excerpt\` describe something as still going on that would have ended if that record were right, or as ended that would still be going on?`,
+      {
+        true: "For example, the record says cancelled and the body says the team is getting ready for the kickoff.",
+        false: "The activity the body describes fits the record, or the record is not about a stage or state.",
+      },
+    ),
+  };
+}
 
 /** Subkinds for `[weak_description.judged_<subkind>]` and their messages. */
 export const NODE_FINDINGS = {

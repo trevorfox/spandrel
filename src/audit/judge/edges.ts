@@ -16,6 +16,9 @@
  * | description only    | the three description questions                   |
  * | neither             | none: skipped (`buildRequest` returns null)       |
  *
+ * `relationship_contradicted` is asked alongside target_fits_link_type, with the
+ * source's frontmatter fields in state, unless one of them states the same relationship.
+ *
  * An edge whose source or target node is not in the graph (a broken link,
  * already reported by the compiler) is skipped.
  *
@@ -38,6 +41,7 @@
 import type { SpandrelEdge, SpandrelNode, ValidationWarning } from "../../compiler/types.js";
 import type { DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionResponse } from "../../traversal/decision-provider.js";
 import { excerptBody } from "./excerpt.js";
+import { fieldConfirmsLink, recordFields } from "./fields.js";
 import {
   DESCRIPTION_CONTRADICTS_TARGET,
   DESCRIPTION_SAYS_WHY,
@@ -60,7 +64,8 @@ export interface EdgeEndState {
 }
 
 export interface EdgeState {
-  source: EdgeEndState;
+  /** `fields`: the source's short frontmatter values, sent only when they can matter. */
+  source: EdgeEndState & { fields?: Record<string, string> };
   target: EdgeEndState;
   link: {
     type?: string;
@@ -122,7 +127,15 @@ export function buildEdgeRequest(edge: SpandrelEdge, graph: JudgeGraph): Decisio
   const questions: Record<string, DecisionQuestion> = {};
   if (state.link.type) {
     questions[EDGE_QUESTION_IDS.targetFitsType] = TARGET_FITS_TYPE;
-    questions[EDGE_QUESTION_IDS.relationContradicted] = RELATIONSHIP_CONTRADICTED;
+    // When a frontmatter field states the same relationship (`owner: jane` on
+    // an `owned-by` link to Jane), the author said it twice and code settles it.
+    // Asking anyway misreads bodies that use the same word in another sense.
+    const fields = recordFields(graph.nodes.get(edge.from)!);
+    const target = graph.nodes.get(edge.to)!;
+    if (!fields.some((f) => fieldConfirmsLink(f, edge.linkType!, target))) {
+      questions[EDGE_QUESTION_IDS.relationContradicted] = RELATIONSHIP_CONTRADICTED;
+      if (fields.length > 0) state.source.fields = Object.fromEntries(fields.map((f) => [f.key, f.value]));
+    }
   }
   if (state.link.description) {
     // A link from a page to its own child (a collection listing a member):
