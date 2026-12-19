@@ -79,30 +79,18 @@ Planted-weakness test (same day). I copied `docs/` and planted 8 weak node descr
 - **Check on new cases.** A second planted copy used cases I had not tuned on: two new description-vs-body contradictions, an off-topic description, and a page that repeats half of another under a new name. All 4 were caught (the duplicate at 0.93 / 0.93). Clean `docs/` with the new questions gave 0 node findings, 0 duplicates, 6 `judged_no_reason` and 14 missing links. A full run is now 231 requests, about 350K input tokens.
 
 
-Private graphs (same day, run with the owner's approval; the graphs are not named here). Four graphs: 95, 288, 107 and 53 nodes. Requests: 565, 2,011, 553 and 261, about 5.5M input tokens in total, 0 failures. Reading the findings exposed two more sources of noise. Both fixes only remove questions, so the corrected counts below come from the same answers without a rerun:
+Two rules follow from how Spandrel graphs are built, not from any one graph:
 
-- **Ancestor pairs counted as missing links.** On the 288-node graph, 87 of 357 missing links were between a page and its parent or child, and 8 more were with a further ancestor or the root. A reader reaches those by walking up. Candidate pairs where one page is an ancestor of the other now count as linked: they are still checked for duplicates and conflicts, but never suggested as links.
-- **"Doesn't say why" on a collection's links to its members.** 69 of 144 `judged_no_reason` findings were links from a page to its own child, with descriptions that say what the member is (e.g. a persona summary). For those links the reason is membership, so `description_says_why` is no longer asked; the other description questions still are.
+- **Pages on the same branch are never suggested as missing links.** A reader reaches a page's ancestors and descendants through the hierarchy. Such pairs are still checked for duplicates and conflicts.
+- **A link from a page to its own child is not asked why it exists.** The reason is membership, and a good description says what the member is. The other description questions are still asked.
 
-| Finding | 95 | 288 | 107 | 53 |
-|---|---|---|---|---|
-| missing_link | 90 | 262 | 69 | 20 |
-| weak_edge_description (no reason / generic / contradicts target) | 0 / 1 / 0 | 75 / 25 / 4 | 4 / 10 / 0 | 4 / 0 / 0 |
-| weak_description (all subkinds) | 5 | 42 | 1 | 2 |
-| link_mismatch | 2 | 4 | 0 | 0 |
-| duplicate_node / content_conflict | 0 / 0 | 5 / 6 | 0 / 0 | 0 / 0 |
-
-Spot checks on the 288-node graph:
-- **Correct:** a page whose description gives a newer status than its body does (body_mismatch); a page that later pages repeat (duplicate).
-- **False positive:** two `owned-by` links to the right owner flagged as contradicted (p 0.69 and 0.78). The type is not declared in that graph, the `owner:` frontmatter field is not in the state, and the bodies use the word "owner" in another sense. A narrower wording ("names a different holder of this role") cleared both, but on three synthetic wrong-relationship cases it missed a `depends-on` to a retired system (0.45 vs 0.96). The original wording stays. The fix is in the state (see Next).
-- **Missing links:** about 2 in 3 of a 10-pair sample on the 95-node graph were useful; the rest were ancestor pairs, now removed. On the 288-node graph, 110 of the 262 have needs ≥ 0.7; the rest come from refers-yes with needs unsettled. Many are pages without frontmatter that link each other by relative paths the compiler does not resolve.
-
+Nothing here is tuned to a particular user's graph. Wording, cutoffs and rules must hold for any Spandrel graph; a finding on one graph is a reason to look for a general cause, not to add a special case.
 
 ## Missing links are a ranked list
 
 Decided 2026-12-18. Relevance decides whether a link is suggested; "a reader would need it" does not, because whoever walks the graph chooses from the link description whether to follow it. So `needs = no` no longer vetoes a relevant link (`needs = yes` still rescues an unsettled relevance). Each pair gives one suggestion, in the more relevant direction, since backlinks cover the reverse. Suggestions print last as one list, most relevant first, at most 3 per source page (`--judge-max-links N`), so a fixer can work down it. The run reports how many the cap held back. Each carries its relevance as `score` in JSON.
 
-Live on `docs/`: 10 suggestions, 0.94 down to 0.61. On the four private graphs, recomputed from the stored answers: 90 / 262 / 69 / 20 directional findings become 54 / 155 / 37 / 13. Those are lower bounds, because the stored runs did not record links the old `needs = no` veto dropped.
+Live on `docs/`: 10 suggestions, 0.94 down to 0.61.
 
 ## Next
 

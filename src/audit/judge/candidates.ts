@@ -203,8 +203,7 @@ export function onSameBranch(a: string, b: string): boolean {
 /**
  * Pairs already joined: by a `link` edge, or because one is an ancestor of
  * the other. A reader reaches a page's ancestors by walking up, so a link
- * suggestion between them is noise (on a 288-node graph, 95 of 357 judged
- * missing links were such pairs, mostly parent and child).
+ * suggestion between them is noise.
  */
 function linkedPairs(graph: CandidateGraph): { has(key: string): boolean } {
   const edges = linkEdgePairs(graph);
