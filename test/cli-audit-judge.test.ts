@@ -65,8 +65,8 @@ function provider(p: number, fail = false): DecisionProvider & { calls: Decision
 
 describe("audit --judge", () => {
   it("parses the judge flags", () => {
-    const o = parseAuditArgs(["g", "--judge", "--judge-scope=edges,pairs", "--judge-concurrency", "3"]);
-    expect(o).toMatchObject({ judge: true, judgeScopes: ["edges", "pairs"], judgeConcurrency: 3 });
+    const o = parseAuditArgs(["g", "--judge", "--judge-scope=edges,pairs", "--judge-concurrency", "3", "--judge-max-links=5"]);
+    expect(o).toMatchObject({ judge: true, judgeScopes: ["edges", "pairs"], judgeConcurrency: 3, judgeMaxLinks: 5 });
     expect(parseAuditArgs(["g", "--judge-plan"]).judgePlan).toBe(true);
     expect(() => parseAuditArgs(["g", "--judge-scope", "links"])).toThrow(/unknown scope "links"/);
   });

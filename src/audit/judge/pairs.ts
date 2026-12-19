@@ -29,11 +29,15 @@
  * was not judged a duplicate (the fix for a duplicate is a merge, not a link):
  *
  *               N yes   N unsettled   N no
- *   R yes       warn    warn          —
+ *   R yes       warn    warn          warn
  *   R unsettled warn    —             —
  *   R no        —       —             —
  *
- * Both directions can warn; each warning's path is its source node.
+ * Relevance (R) decides. Need never vetoes: whoever walks the graph decides
+ * from the link description whether to follow it. N only rescues an unsettled R.
+ * One warning per pair, in the direction with the higher R (backlinks cover
+ * the reverse). Its path is the source node and its `score` is R, which
+ * `rankMissingLinks` sorts and caps by.
  * Suggested type (only when a direction warns and the graph declares types):
  *   fits yes       → name the type (Choice top option; the single type when
  *                    only one is declared).
@@ -167,7 +171,7 @@ function choice(res: DecisionResponse, id: string): string {
 
 /** Truth table for one should-link direction (see file header). */
 export function shouldLink(refers: NoulReading, needs: NoulReading): boolean {
-  if (refers === "yes") return needs !== "no";
+  if (refers === "yes") return true;
   if (refers === "unsettled") return needs === "yes";
   return false;
 }
@@ -224,10 +228,12 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       { from: pair.a, to: pair.b, refers: PAIR_Q.aRefersB, needs: PAIR_Q.aNeedsB, type: PAIR_Q.typeAB, fits: PAIR_Q.typeABFits },
       { from: pair.b, to: pair.a, refers: PAIR_Q.bRefersA, needs: PAIR_Q.bNeedsA, type: PAIR_Q.typeBA, fits: PAIR_Q.typeBAFits },
     ];
-    for (const d of directions) {
-      const refers = noul(res, d.refers);
-      const needs = noul(res, d.needs);
-      if (!shouldLink(refers.reading, needs.reading)) continue;
+    const best = directions
+      .map((d) => ({ ...d, r: noul(res, d.refers), n: noul(res, d.needs) }))
+      .filter((d) => shouldLink(d.r.reading, d.n.reading))
+      .sort((x, y) => y.r.p - x.r.p)[0];
+    if (best) {
+      const d = best;
 
       let suggestion = "";
       if (types.size > 0) {
@@ -243,14 +249,38 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       out.push({
         path: d.from,
         type: "missing_link",
+        score: d.r.p,
         message:
           `[missing_link.judged] ${d.from} → ${d.to}: ${d.from} refers to what ${d.to} describes ` +
-          `(p=${fmt(refers.p)}) and a reader acting on it would need it (p=${fmt(needs.p)}), but no link exists.${suggestion}`,
+          `(relevance ${fmt(d.r.p)}), but no link exists.${suggestion}`,
       });
     }
     return out;
   },
 };
+
+/** Default most missing-link suggestions per source page. */
+export const DEFAULT_MAX_LINKS_PER_PAGE = 3;
+
+/**
+ * One worklist of scored `missing_link` warnings, most relevant first, keeping
+ * at most `perPage` per source page. `held` counts what the cap left out.
+ */
+export function rankMissingLinks(
+  links: ValidationWarning[],
+  perPage = DEFAULT_MAX_LINKS_PER_PAGE,
+): { kept: ValidationWarning[]; held: number } {
+  const sorted = [...links].sort(
+    (x, y) => (y.score ?? 0) - (x.score ?? 0) || x.path.localeCompare(y.path) || x.message.localeCompare(y.message),
+  );
+  const used = new Map<string, number>();
+  const kept = sorted.filter((w) => {
+    const n = used.get(w.path) ?? 0;
+    used.set(w.path, n + 1);
+    return n < perPage;
+  });
+  return { kept, held: sorted.length - kept.length };
+}
 
 /** Run the pair judge over candidate pairs: one Jev request per pair. */
 export function judgePairs(

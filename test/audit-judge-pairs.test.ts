@@ -13,7 +13,7 @@ import type {
   DecisionRequest,
   DecisionResponse,
 } from "../src/traversal/decision-provider.js";
-import { judgePairs, pairJudge, sharedTerms, shouldLink, type PairState } from "../src/audit/judge/pairs.js";
+import { judgePairs, pairJudge, rankMissingLinks, sharedTerms, shouldLink, type PairState } from "../src/audit/judge/pairs.js";
 import { EXCERPT_ELLIPSIS, excerptByTerms } from "../src/audit/judge/excerpt.js";
 import { PAIR_BODY_EXCERPT_CHARS, PAIR_Q } from "../src/audit/judge/questions/pair.js";
 import type { CandidatePair, JudgeGraph } from "../src/audit/judge/types.js";
@@ -166,7 +166,7 @@ describe("pair judge — one request per pair", () => {
 
 describe("shouldLink — refers × needs", () => {
   const table: Array<[Reading, Reading, boolean]> = [
-    ["yes", "yes", true], ["yes", "mid", true], ["yes", "no", false],
+    ["yes", "yes", true], ["yes", "mid", true], ["yes", "no", true],
     ["mid", "yes", true], ["mid", "mid", false], ["mid", "no", false],
     ["no", "yes", false], ["no", "mid", false], ["no", "no", false],
   ];
@@ -193,9 +193,14 @@ describe("pair judge — missing_link", () => {
     expect(w.message).not.toMatch(/Suggested type|No declared/);
   });
 
-  it("emits one warning per direction when both directions qualify", () => {
-    const ws = interpret(CLIENT_PLAYBOOK, graph(), { ...AB, ...BA });
-    expect(ws.map((w) => w.path).sort()).toEqual(["/clients/bluefin-bakery", "/playbooks/pantry-onboarding"]);
+  it("emits one warning per pair, in the more relevant direction, scored by relevance", () => {
+    const g = graph();
+    const req = pairJudge.buildRequest(CLIENT_PLAYBOOK, g)!;
+    const res = answersFor(req, { ...AB, ...BA }, {});
+    res.answers[PAIR_Q.aRefersB] = { type: "noul", probability: 0.75 };
+    res.answers[PAIR_Q.bRefersA] = { type: "noul", probability: 0.95 };
+    const ws = pairJudge.interpret(CLIENT_PLAYBOOK, res, g);
+    expect(ws.map((w) => [w.path, w.score])).toEqual([["/playbooks/pantry-onboarding", 0.95]]);
   });
 
   it("only the B→A direction when only it qualifies", () => {
@@ -322,5 +327,15 @@ describe("term-focused excerpts", () => {
     const state = pairJudge.buildRequest(pair("/clients/marlow", "/ops/flour"), g)!.state as PairState;
     expect(state.a.body_excerpt).toContain("1,200 kg");
     expect(state.b.body_excerpt).toContain("900 kg per quarter from Marlow");
+  });
+});
+
+describe("rankMissingLinks", () => {
+  const link = (path: string, score: number) => ({ path, type: "missing_link" as const, message: `${path} ${score}`, score });
+
+  it("sorts by relevance across pages and caps each page at its best", () => {
+    const { kept, held } = rankMissingLinks([link("/a", 0.7), link("/b", 0.8), link("/a", 0.95), link("/a", 0.9)], 2);
+    expect(kept.map((w) => [w.path, w.score])).toEqual([["/a", 0.95], ["/a", 0.9], ["/b", 0.8]]);
+    expect(held).toBe(1);
   });
 });

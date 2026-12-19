@@ -88,6 +88,8 @@ export interface ValidationWarning {
     | "link_mismatch"                 // edge's target doesn't play the role its type/description claims
     | "duplicate_node"                // two nodes describe the same entity
     | "content_conflict";             // a pair of nodes states contradictory facts
+  /** Rank within its type, higher first. Set only by findings meant to be worked as a ranked list (judged `missing_link`). */
+  score?: number;
   message: string;
 }
 

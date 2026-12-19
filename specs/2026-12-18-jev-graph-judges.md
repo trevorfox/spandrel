@@ -97,10 +97,17 @@ Spot checks on the 288-node graph:
 - **False positive:** two `owned-by` links to the right owner flagged as contradicted (p 0.69 and 0.78). The type is not declared in that graph, the `owner:` frontmatter field is not in the state, and the bodies use the word "owner" in another sense. A narrower wording ("names a different holder of this role") cleared both, but on three synthetic wrong-relationship cases it missed a `depends-on` to a retired system (0.45 vs 0.96). The original wording stays. The fix is in the state (see Next).
 - **Missing links:** about 2 in 3 of a 10-pair sample on the 95-node graph were useful; the rest were ancestor pairs, now removed. On the 288-node graph, 110 of the 262 have needs ≥ 0.7; the rest come from refers-yes with needs unsettled. Many are pages without frontmatter that link each other by relative paths the compiler does not resolve.
 
+
+## Missing links are a ranked list
+
+Decided 2026-12-18. Relevance decides whether a link is suggested; "a reader would need it" does not, because whoever walks the graph chooses from the link description whether to follow it. So `needs = no` no longer vetoes a relevant link (`needs = yes` still rescues an unsettled relevance). Each pair gives one suggestion, in the more relevant direction, since backlinks cover the reverse. Suggestions print last as one list, most relevant first, at most 3 per source page (`--judge-max-links N`), so a fixer can work down it. The run reports how many the cap held back. Each carries its relevance as `score` in JSON.
+
+Live on `docs/`: 10 suggestions, 0.94 down to 0.61. On the four private graphs, recomputed from the stored answers: 90 / 262 / 69 / 20 directional findings become 54 / 155 / 37 / 13. Those are lower bounds, because the stored runs did not record links the old `needs = no` veto dropped.
+
 ## Next
 
 1. Live tuning on `docs/` (public content) with user approval and a budget: read individual answers per question, compare wordings side by side in one request, keep payloads for rerun (`JudgeRunOptions.onRequest`).
 2. Claim-level conflict checks (extract facts, then one Noul per fact against the other page).
 3. Whether `refers=no, needs=yes` (prerequisite-style link) should warn.
-4. Volume of missing links on large graphs (262 on 288 nodes): require needs = yes, or rank by refers × needs and show the top N per node.
+4. Repeated-fact check: flag a volatile fact (status, owner, date, amount) restated away from its home page, before the copies drift into a conflict. Advisory only; deliberate summaries must not be flagged.
 5. Edge state: add the source's scalar frontmatter fields that name the link's role (e.g. `owner:`), so `relationship_contradicted` can see the fact that settles it.

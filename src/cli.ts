@@ -107,6 +107,7 @@ Flags:
   --judge-plan        (audit) Print how many Jev requests --judge would send, then stop
   --judge-scope <l>   (audit) Judges to run: edges,nodes,pairs (default all)
   --judge-concurrency <n> (audit) Max in-flight Jev requests (default 8)
+  --judge-max-links <n> (audit) Most missing-link suggestions per page, most relevant first (default 3)
   --provider <name>   (embed) local | openai | ollama (default local — no setup required)
   --model <name>      (embed) Override the embedding model name
   --yes               (embed) Skip the cost-confirmation prompt

@@ -34,6 +34,7 @@ import {
 } from "./audit/embeddings-store.js";
 import { findMissingLinks, type MissingLinkCandidate } from "./audit/missing-links.js";
 import { ALL_JUDGE_SCOPES, parseJudgeScopes, planJudges, runJudges, type JudgeScope } from "./audit/judge/index.js";
+import { DEFAULT_MAX_LINKS_PER_PAGE, rankMissingLinks } from "./audit/judge/pairs.js";
 import type { JudgeGraph } from "./audit/judge/types.js";
 import { createJevProvider, type DecisionProvider } from "./traversal/decision-provider.js";
 
@@ -133,6 +134,8 @@ export interface AuditOptions {
   judgeScopes?: JudgeScope[];
   /** Max in-flight Jev requests. Default 8. */
   judgeConcurrency?: number;
+  /** Most judged missing-link suggestions per source page. Default 3. */
+  judgeMaxLinks?: number;
   /** Injected provider for tests; defaults to the Jev provider. */
   decisionProvider?: DecisionProvider;
   /**
@@ -212,6 +215,9 @@ function formatHumanLine(w: ValidationWarning): string {
  * appear in the warnings list. Returns an empty string when there are no
  * findings (callers handle the "No audit findings." message themselves so the
  * caller controls whether the empty case is silent or noisy).
+ *
+ * Scored warnings are a ranked worklist: they print last, in the order given,
+ * because grouping them by path would lose the ranking.
  */
 function renderHuman(warnings: ValidationWarning[]): string {
   if (warnings.length === 0) return "";
@@ -219,6 +225,7 @@ function renderHuman(warnings: ValidationWarning[]): string {
   // Preserve first-seen path order; group all findings under each path.
   const byPath = new Map<string, ValidationWarning[]>();
   for (const w of warnings) {
+    if (w.score !== undefined) continue;
     const list = byPath.get(w.path) ?? [];
     list.push(w);
     byPath.set(w.path, list);
@@ -228,6 +235,7 @@ function renderHuman(warnings: ValidationWarning[]): string {
   for (const [, group] of byPath) {
     for (const w of group) lines.push(formatHumanLine(w));
   }
+  for (const w of warnings) if (w.score !== undefined) lines.push(formatHumanLine(w));
   return lines.join("\n");
 }
 
@@ -320,7 +328,14 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     if (scopes.includes("pairs")) {
       allWarnings = allWarnings.filter((w) => !(w.type === "missing_link" && w.message.startsWith("[missing_link] ")));
     }
-    allWarnings = [...allWarnings, ...result.warnings];
+    // Missing links go last as one list, most relevant first, so a fixer can work down it.
+    const isLink = (w: ValidationWarning) => w.type === "missing_link";
+    const perPage = options.judgeMaxLinks ?? DEFAULT_MAX_LINKS_PER_PAGE;
+    const links = rankMissingLinks(result.warnings.filter(isLink), perPage);
+    allWarnings = [...allWarnings, ...result.warnings.filter((w) => !isLink(w)), ...links.kept];
+    if (links.held > 0) {
+      stderr(`judge: showing ${links.kept.length} of ${links.kept.length + links.held} missing links (top ${perPage} per page; raise with --judge-max-links)`);
+    }
     stderr(`judge: ${result.requests} request(s) sent, ${result.inputTokens} input tokens, ${result.failures.length} failure(s)`);
     for (const f of result.failures) stderr(`judge: ${f.judge} ${f.objectId} failed: ${f.error}`);
     judgeFailed = result.failures.length > 0;
@@ -501,6 +516,10 @@ export function parseAuditArgs(argv: string[]): AuditOptions {
       opts.judgeConcurrency = parseIntFlag("--judge-concurrency", argv[++i] ?? "");
     } else if (a.startsWith("--judge-concurrency=")) {
       opts.judgeConcurrency = parseIntFlag("--judge-concurrency", a.slice("--judge-concurrency=".length));
+    } else if (a === "--judge-max-links") {
+      opts.judgeMaxLinks = parseIntFlag("--judge-max-links", argv[++i] ?? "");
+    } else if (a.startsWith("--judge-max-links=")) {
+      opts.judgeMaxLinks = parseIntFlag("--judge-max-links", a.slice("--judge-max-links=".length));
     } else if (!a.startsWith("--") && rootDir === undefined) {
       rootDir = a;
     }
