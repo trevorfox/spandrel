@@ -4,6 +4,10 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-18
+
+Experimental `spandrel audit --judge`: Jev reads links, descriptions and likely page pairs, and reports wrong links, missing links, duplicates and conflicts as advisory warnings. It needs a TypeSafe API key and sends page excerpts to TypeSafe; use `--judge-plan` to count the requests first. Missing-link suggestions follow `_access/config.yaml`. Nothing changes for graphs that do not use the flag.
+
 ### Added (experimental `spandrel audit --judge`)
 
 - **Jev graph judges.** `spandrel audit --judge` asks Jev narrow typed questions about each typed link edge, each node description and each candidate pair, and turns the answers into advisory warnings in code. Every judgment about one object goes in a single request. New warning types: `link_mismatch`, `duplicate_node`, `content_conflict`; judged findings on descriptions and missing links reuse `weak_description`, `weak_edge_description` and `missing_link` with a `judged_*` message tag. Candidate pairs come from a new offline TF-IDF generator, merged with the embedding candidates when `--semantic` is on (judged pairs then replace the raw cosine `missing_link` findings). `--judge-plan` prints the request count without calling Jev; `--judge-scope edges,nodes,pairs` and `--judge-concurrency N` narrow a run. Judged missing links are one list ranked by relevance, at most 3 per page (`--judge-max-links N`). A failed Jev call is reported and exits 1, never read as a "no". Needs `TYPESAFE_API_KEY`. Spec: `specs/2026-12-18-jev-graph-judges.md`.
