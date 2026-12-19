@@ -186,12 +186,29 @@ function pairKey(x: string, y: string): string {
 }
 
 /** Unordered set of node pairs joined by a `link`-type edge. */
-function linkedPairs(graph: CandidateGraph): Set<string> {
+function linkEdgePairs(graph: CandidateGraph): Set<string> {
   const s = new Set<string>();
   for (const e of graph.edges) {
     if (e.type === "link" && e.from !== e.to) s.add(pairKey(e.from, e.to));
   }
   return s;
+}
+
+/** True when one path is an ancestor of the other (paths are addresses). */
+export function onSameBranch(a: string, b: string): boolean {
+  const under = (x: string, y: string) => y === "/" || x.startsWith(y + "/");
+  return a !== b && (under(a, b) || under(b, a));
+}
+
+/**
+ * Pairs already joined: by a `link` edge, or because one is an ancestor of
+ * the other. A reader reaches a page's ancestors by walking up, so a link
+ * suggestion between them is noise (on a 288-node graph, 95 of 357 judged
+ * missing links were such pairs, mostly parent and child).
+ */
+function linkedPairs(graph: CandidateGraph): { has(key: string): boolean } {
+  const edges = linkEdgePairs(graph);
+  return { has: (key) => edges.has(key) || onSameBranch(...(key.split("\u0000") as [string, string])) };
 }
 
 /**

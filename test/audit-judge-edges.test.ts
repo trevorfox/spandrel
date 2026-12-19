@@ -126,6 +126,20 @@ describe("edge judge — request shape (one request per edge)", () => {
     expect(Object.keys(req.questions).sort()).toEqual([Q.saysWhy, Q.specific, Q.contradicts].sort());
   });
 
+  it("does not ask why a page links to its own child; still asks the other description questions", () => {
+    const clients = node("/clients", "Clients", "Every client account");
+    const g = graph([]);
+    g.nodes.set(clients.path, clients);
+    g.nodes.set(ACME.path, { ...ACME, parent: "/clients" });
+    const req = buildEdgeRequest(
+      { from: "/clients", to: ACME.path, type: "link", linkType: "owned-by", description: "Widget maker on the Growth plan" },
+      g,
+    )!;
+    expect(Object.keys(req.questions).sort()).toEqual(
+      [Q.targetFitsType, Q.relationContradicted, Q.specific, Q.contradicts].sort(),
+    );
+  });
+
   it("skips hierarchy, authored_by, bare and broken edges", () => {
     const g = graph([]);
     expect(buildEdgeRequest({ from: "/", to: ACME.path, type: "hierarchy" }, g)).toBeNull();

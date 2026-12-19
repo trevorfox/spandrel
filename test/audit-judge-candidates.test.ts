@@ -9,6 +9,7 @@ import {
   collectionOf,
   embeddingCandidatePairs,
   mergeCandidatePairs,
+  onSameBranch,
   stripNoise,
   tfidfCandidatePairs,
   tokenize,
@@ -160,7 +161,7 @@ describe("tfidfCandidatePairs", () => {
     expect(keys).toEqual([...keys].sort());
   });
 
-  it("marks linked when a link-type edge exists in either direction; hierarchy edges do not count", () => {
+  it("marks linked for a link edge in either direction and for ancestor/descendant pairs; other edge types do not count", () => {
     const nodes = [
       node("/x", "Harbor lantern", "The harbor lantern spec."),
       node("/x/y", "Harbor lantern parts", "Parts list for the harbor lantern."),
@@ -175,7 +176,16 @@ describe("tfidfCandidatePairs", () => {
     const pairs = tfidfCandidatePairs(graph(nodes, edges), { minScore: 0, k: 10 });
     expect(pairs).toHaveLength(6);
     const linked = pairs.filter((p) => p.linked).map((p) => `${p.a} ${p.b}`);
-    expect(linked).toEqual(["/x /z"]);
+    expect(linked).toEqual(["/x /x/y", "/x /z"]);
+  });
+
+  it("onSameBranch: ancestors at any depth, root included; not siblings or prefixes of a name", () => {
+    expect(onSameBranch("/a/b/c", "/a")).toBe(true);
+    expect(onSameBranch("/a", "/a/b/c")).toBe(true);
+    expect(onSameBranch("/a/b", "/")).toBe(true);
+    expect(onSameBranch("/a/b", "/a/c")).toBe(false);
+    expect(onSameBranch("/ab", "/a")).toBe(false);
+    expect(onSameBranch("/a", "/a")).toBe(false);
   });
 
   it("caps neighbours per node at k and drops pairs below minScore", () => {

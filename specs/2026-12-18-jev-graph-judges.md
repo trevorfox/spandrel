@@ -78,8 +78,29 @@ Planted-weakness test (same day). I copied `docs/` and planted 8 weak node descr
 - **Duplicate question split.** `same_entity` ("the same thing, so that one page could replace the other") also asked two things. It flagged `/content-model/links` and `/patterns/linking` at 0.75: one subject, but different jobs. A duplicate now needs `same_subject` yes and `one_page_redundant` yes. Scores for the redundancy question: the planted duplicate 0.92, the links/linking pair 0.27, other pairs 0.25 or below. I also tried asking in each direction whether a page says something the other does not. That version failed: it answered 0.91 for a page whose body is identical.
 - **Check on new cases.** A second planted copy used cases I had not tuned on: two new description-vs-body contradictions, an off-topic description, and a page that repeats half of another under a new name. All 4 were caught (the duplicate at 0.93 / 0.93). Clean `docs/` with the new questions gave 0 node findings, 0 duplicates, 6 `judged_no_reason` and 14 missing links. A full run is now 231 requests, about 350K input tokens.
 
+
+Private graphs (same day, run with the owner's approval; the graphs are not named here). Four graphs: 95, 288, 107 and 53 nodes. Requests: 565, 2,011, 553 and 261, about 5.5M input tokens in total, 0 failures. Reading the findings exposed two more sources of noise. Both fixes only remove questions, so the corrected counts below come from the same answers without a rerun:
+
+- **Ancestor pairs counted as missing links.** On the 288-node graph, 87 of 357 missing links were between a page and its parent or child, and 8 more were with a further ancestor or the root. A reader reaches those by walking up. Candidate pairs where one page is an ancestor of the other now count as linked: they are still checked for duplicates and conflicts, but never suggested as links.
+- **"Doesn't say why" on a collection's links to its members.** 69 of 144 `judged_no_reason` findings were links from a page to its own child, with descriptions that say what the member is (e.g. a persona summary). For those links the reason is membership, so `description_says_why` is no longer asked; the other description questions still are.
+
+| Finding | 95 | 288 | 107 | 53 |
+|---|---|---|---|---|
+| missing_link | 90 | 262 | 69 | 20 |
+| weak_edge_description (no reason / generic / contradicts target) | 0 / 1 / 0 | 75 / 25 / 4 | 4 / 10 / 0 | 4 / 0 / 0 |
+| weak_description (all subkinds) | 5 | 42 | 1 | 2 |
+| link_mismatch | 2 | 4 | 0 | 0 |
+| duplicate_node / content_conflict | 0 / 0 | 5 / 6 | 0 / 0 | 0 / 0 |
+
+Spot checks on the 288-node graph:
+- **Correct:** a page whose description gives a newer status than its body does (body_mismatch); a page that later pages repeat (duplicate).
+- **False positive:** two `owned-by` links to the right owner flagged as contradicted (p 0.69 and 0.78). The type is not declared in that graph, the `owner:` frontmatter field is not in the state, and the bodies use the word "owner" in another sense. A narrower wording ("names a different holder of this role") cleared both, but on three synthetic wrong-relationship cases it missed a `depends-on` to a retired system (0.45 vs 0.96). The original wording stays. The fix is in the state (see Next).
+- **Missing links:** about 2 in 3 of a 10-pair sample on the 95-node graph were useful; the rest were ancestor pairs, now removed. On the 288-node graph, 110 of the 262 have needs ≥ 0.7; the rest come from refers-yes with needs unsettled. Many are pages without frontmatter that link each other by relative paths the compiler does not resolve.
+
 ## Next
 
 1. Live tuning on `docs/` (public content) with user approval and a budget: read individual answers per question, compare wordings side by side in one request, keep payloads for rerun (`JudgeRunOptions.onRequest`).
 2. Claim-level conflict checks (extract facts, then one Noul per fact against the other page).
 3. Whether `refers=no, needs=yes` (prerequisite-style link) should warn.
+4. Volume of missing links on large graphs (262 on 288 nodes): require needs = yes, or rank by refers × needs and show the top N per node.
+5. Edge state: add the source's scalar frontmatter fields that name the link's role (e.g. `owner:`), so `relationship_contradicted` can see the fact that settles it.

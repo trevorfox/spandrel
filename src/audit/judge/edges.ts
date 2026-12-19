@@ -125,7 +125,12 @@ export function buildEdgeRequest(edge: SpandrelEdge, graph: JudgeGraph): Decisio
     questions[EDGE_QUESTION_IDS.relationContradicted] = RELATIONSHIP_CONTRADICTED;
   }
   if (state.link.description) {
-    questions[EDGE_QUESTION_IDS.saysWhy] = DESCRIPTION_SAYS_WHY;
+    // A link from a page to its own child (a collection listing a member):
+    // the reason for the link is membership, and a good description says
+    // what the member is. On a 288-node graph, 69 of 144 "no reason"
+    // findings were links like these with descriptions that did just that.
+    const toOwnChild = graph.nodes.get(edge.to)?.parent === edge.from;
+    if (!toOwnChild) questions[EDGE_QUESTION_IDS.saysWhy] = DESCRIPTION_SAYS_WHY;
     questions[EDGE_QUESTION_IDS.specific] = DESCRIPTION_SPECIFIC;
     questions[EDGE_QUESTION_IDS.contradicts] = DESCRIPTION_CONTRADICTS_TARGET;
   }
