@@ -4,6 +4,8 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-19
+
 Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Messages, existing fields, JSON order, exit codes and thresholds are unchanged.
 
 **If you publish a graph that hides pages, upgrade and publish it again.** The published files could name hidden pages, in warnings and in the frontmatter of visible pages. And if the access config has a mistake in it, the files may show every page: open your site as a visitor and check. See Security below.
