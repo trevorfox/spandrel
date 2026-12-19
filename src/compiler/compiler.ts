@@ -60,7 +60,9 @@ function safeParseMatter(
   warnings?: ValidationWarning[],
 ): { data: Record<string, unknown>; content: string } | null {
   try {
-    const parsed = matter(raw);
+    // The options turn off gray-matter's cache. With it, a file whose YAML
+    // failed once parses the next time, as a page with no metadata.
+    const parsed = matter(raw, {});
     return { data: parsed.data, content: parsed.content };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

@@ -50,6 +50,8 @@ The contract: every per-node failure is reported with a path and an actionable m
 
 Warning types in the per-node skip set: `file_too_large`, `compile_timeout`, `invalid_frontmatter`. Any new failure mode that the compiler can scope to a single node should join this set rather than propagate as an exception.
 
+A skipped node stays skipped on every compile in the same process. gray-matter must therefore always get an options object: without one it caches by content, and a file that failed once comes back as a page with no metadata, which rules on metadata cannot hide.
+
 ## Git metadata
 
 The compiler optionally enriches nodes with git history: created date, last updated date, author, and per-node commit history.

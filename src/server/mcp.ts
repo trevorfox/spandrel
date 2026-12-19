@@ -5,6 +5,7 @@ import type { GraphStore } from "../storage/graph-store.js";
 import type { AccessPolicy } from "../access/policy.js";
 import { accessLevelAtLeast } from "../access/policy.js";
 import type { Actor, AccessLevel, ShapedNode } from "../access/types.js";
+import { shapeAuthor } from "../access/frontmatter.js";
 import { shapeWarnings } from "../access/warnings.js";
 import {
   resolveNode,
@@ -450,7 +451,7 @@ export function registerReadOnlyTools(
         content: canRead ? result.content : null,
         created: canRead ? result.created : null,
         updated: canRead ? result.updated : null,
-        author: canRead ? result.author : null,
+        author: canRead ? await shapeAuthor(ctx, result.author) : null,
       });
     }
   );
@@ -554,7 +555,7 @@ export function registerReadOnlyTools(
           : {}),
         created: canRead ? result.created : null,
         updated: canRead ? result.updated : null,
-        author: canRead ? result.author : null,
+        author: canRead ? await shapeAuthor(ctx, result.author) : null,
       });
     }
   );

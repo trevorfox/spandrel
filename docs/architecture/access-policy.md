@@ -77,10 +77,15 @@ Every wire surface must:
 2. For reads — call the policy to resolve the level, then shape the node or edge before serializing.
    Derived reads (search, filtering, ranking) are held to the same bar: a result may only match on, or quote, information the actor could read directly. A node whose body the actor cannot read must not match on body text, and an edge whose endpoint the actor cannot see must not surface as a match. Otherwise the result itself becomes an oracle for the hidden information.
    Validation warnings are derived too. A warning goes to a reader only if they hold `content` on the page it is on and may see everything else it says: the pages it names, the rules it quotes, the links it counts. Otherwise it is left out whole, and so is one whose subject cannot be told. A surface must not show a total that includes warnings it left out.
+   Frontmatter can name other pages as well. A surface that sends it leaves out links to pages the actor cannot see, and any other value that is the address of one (an `author`, a list of related pages).
 3. For writes — call the policy to check write authority before performing the write. If denied, return the surface's idiomatic forbidden response.
 4. Treat write authority as gated solely by the policy. The protocol does not gate independently.
 
 This is the property the framework reaches for: one policy, one enforcement point, every surface consistent.
+
+## What the policy does not check
+
+The policy hides pages. It does not read what a visible page says. If the text of a visible page mentions a hidden one, in the body, the description or a sentence in another field, readers see it as written. That includes inline links: `[the plan](/internal/plan)` stays in the text, with its label and path, although it is not listed as a link and does not open for them. Write the text of a page for everyone who can read that page.
 
 ## Surfaces outside the policy
 
