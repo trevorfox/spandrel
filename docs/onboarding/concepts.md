@@ -55,7 +55,7 @@ Files that travel with a node but don't compile as nodes themselves: `DESIGN.md`
 
 ## System directories
 
-Anything starting with `_` is not compiled. `_access/` is the exception — read at query time for access control.
+Anything starting with `_` is not compiled. `_access/` is the exception: `publish` reads it for each run, and `dev` and `mcp` read it when they start.
 
 ## What comes next
 

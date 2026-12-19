@@ -6,7 +6,7 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Messages, existing fields, JSON order, exit codes and thresholds are unchanged.
 
-**If you publish a graph that hides pages, upgrade and publish it again.** The published files could name hidden pages, in warnings and in the frontmatter of visible pages; see Security below.
+**If you publish a graph that hides pages, upgrade and publish it again.** The published files could name hidden pages, in warnings and in the frontmatter of visible pages. And if the access config has a mistake in it, the files may show every page: open your site as a visitor and check. See Security below.
 
 ### Added
 
@@ -15,6 +15,7 @@ Findings now say how much they matter. Every warning type has one of three level
 - **`WARNING_TYPES` and `WARNING_SUBKINDS`.** The list of warning types and subkinds as values, so a consumer can test that it handles all of them.
 - **`shapeWarnings({ store, policy, actor }, warnings)`.** The warnings a reader may see, by the rule under Security below. For products that show warnings on their own pages. It uses the rules of a subclass of `AccessPolicy` too. `AccessPolicy` gains `seesEverything(actor)` and `resolveUnknownPage(actor, path)`, and `resolveLevel` takes `null` for metadata that is not known.
 - **`shapeFrontmatter({ store, policy, actor }, node)`.** A page's frontmatter without what names hidden pages, by the rule under Security below. For products that show or export frontmatter.
+- **`readAccessConfig(rootDir)`.** Reads `_access/config.yaml` and says what is wrong with it. Use it instead of `loadAccessConfig`, which returns null both for a missing file and for one it cannot use.
 - **`countIncomingPages(edges)`.** How many pages link to each page: pages, not links, without a page's links to itself.
 
 ### Changed
@@ -22,6 +23,14 @@ Findings now say how much they matter. Every warning type has one of three level
 - **`spandrel audit` and `spandrel compile` group findings by level** in their human-readable output, most important first, then by how many pages link to the page. Each finding is printed on the same line as before; only the order and the headings are new. Judged missing links are therefore no longer one list by relevance here; `--format json` keeps that order. `--priority`, `dev` and `mcp` are unchanged.
 
 ### Security
+
+- **A mistake in the access config could show every page to everyone.** If `_access/config.yaml` existed but Spandrel could not use it, it was treated as if there was no file, without a message. `policy:` instead of `policies:` was enough.
+  - **What could be seen:** every page, in full. Some smaller mistakes showed only the pages that a rule was meant to hide: a misspelled `deny`, a `deny:` with nothing after it, `default: no` (which counted as yes), and `deny` values that are not text. For example, `staff: [true]` never matched a page with `staff: true`.
+  - **Where:** `spandrel publish`, `spandrel dev` and `spandrel mcp`, and programs that pass the result of `loadAccessConfig` to `AccessPolicy` without checking it.
+  - **Versions:** every release up to and including 0.16.0. Graphs without an `_access` folder are not affected.
+  - **What to do:** open your published site as a visitor, or look through its `graph.json`, and check that no page is there that should be hidden. Look at files you published earlier too. Then upgrade and run `spandrel publish` again: it tells you if something is wrong with the config. If pages were visible that should not have been, replace the published files, and treat what was in those pages as seen.
+  - **What changes:** `publish`, `dev` and `mcp` stop with an error that names the mistake. `publish` then writes nothing and leaves earlier files alone. Mistakes that show less than you meant, such as an unknown access level or a path that matches no page, are printed as warnings. `deny` now compares `true`, numbers and dates as well as text. A missing file still means no rules.
+  - **Configs that ran before and now stop:** a file that is empty or only has comments (delete it if you want no rules), a config named `config.yml` or `config.json`, `members` as text instead of a list, a `deny:` left empty (remove it, or write `deny: false`), and a mistake in a role that the command did not use, such as a policy without `paths`.
 
 - **Warnings could name pages a reader may not see.** If your graph has an `_access/config.yaml` that hides pages, a warning on a visible page could still tell a reader about a hidden one. For example, a published `graph.json` could hold `Node / has child /hidden not mentioned in its content`.
   - **What could be seen:** paths of hidden pages and the types of links to them. Over MCP also the descriptions of those links, counts that include hidden links, and rules quoted from a hidden `DESIGN.md`. The text of hidden pages was not shown. On a page shown only by name or description, a published warning could also name links the reader would not get.

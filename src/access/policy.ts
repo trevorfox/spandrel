@@ -33,7 +33,7 @@ export function isBodyDerivedEdge(edge: { type?: string; linkType?: string | nul
   return (edge.type === undefined || edge.type === "link") && edge.linkType === "mentions";
 }
 
-function pathMatchesPattern(nodePath: string, pattern: string): boolean {
+export function pathMatchesPattern(nodePath: string, pattern: string): boolean {
   if (pattern === "/**") return true;
   if (pattern.endsWith("/**")) {
     const prefix = pattern.slice(0, -3);
@@ -46,15 +46,25 @@ function matchesDenyRule(
   metadata: Record<string, unknown>,
   deny: { where: Record<string, string[]> }
 ): boolean {
-  for (const [field, deniedValues] of Object.entries(deny.where)) {
-    const nodeValue = metadata[field];
-    if (Array.isArray(nodeValue)) {
-      if (nodeValue.some((v) => deniedValues.includes(String(v)))) return true;
-    } else if (nodeValue !== undefined) {
-      if (deniedValues.includes(String(nodeValue))) return true;
-    }
-  }
-  return false;
+  return Object.entries(deny.where).some(([field, denied]) => deniesValue(denied, metadata[field]));
+}
+
+/**
+ * Whether a field's value is one a deny rule lists. Compared as text on both
+ * sides, since YAML reads `true` and `3` as other types. The config is not
+ * always as typed: a single value may stand without a list.
+ */
+export function deniesValue(denied: unknown, value: unknown): boolean {
+  if (value === undefined) return false;
+  if (Array.isArray(value)) return value.some((v) => v !== undefined && deniesValue(denied, v));
+  if (denied === null || denied === undefined) return true; // A rule without values: hide, rather than guess.
+  if (typeof denied === "string") return denied.includes(String(value));
+  return (Array.isArray(denied) ? denied : [denied]).some((d) => String(d) === String(value));
+}
+
+/** `operations` may be one word instead of a list, or be left out. */
+function allows(operations: unknown, operation: string): boolean {
+  return (Array.isArray(operations) || typeof operations === "string") && operations.includes(operation);
 }
 
 function actorIdentity(actor: Actor): string | null {
@@ -63,7 +73,7 @@ function actorIdentity(actor: Actor): string | null {
 
 function resolveDefaultRole(config: AccessConfig): string {
   for (const [roleName, roleConfig] of Object.entries(config.roles)) {
-    if (roleConfig.default) return roleName;
+    if (roleConfig?.default) return roleName;
   }
   return "public";
 }
@@ -71,7 +81,7 @@ function resolveDefaultRole(config: AccessConfig): string {
 function lookupMembershipRole(config: AccessConfig, identity: string | null): string | null {
   if (identity === null) return null;
   for (const [roleName, roleConfig] of Object.entries(config.roles)) {
-    if (roleConfig.members?.includes(identity)) return roleName;
+    if (roleConfig?.members?.includes(identity)) return roleName;
   }
   return null;
 }
@@ -212,7 +222,7 @@ export class AccessPolicy {
     return roles.some((role) => {
       const policy = policyForRole(this.config!, role, nodePath);
       if (!policy) return false;
-      return policy.operations.includes("write") || policy.operations.includes("admin");
+      return allows(policy.operations, "write") || allows(policy.operations, "admin");
     });
   }
 

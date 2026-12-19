@@ -150,11 +150,13 @@ For production, the same factory works against the MCP SDK's streamable-HTTP tra
 ```ts
 import { createMcpServer } from "spandrel/server/mcp";
 import { AccessPolicy } from "spandrel/access/policy";
-import { loadAccessConfig } from "spandrel/access/config";
+import { readAccessConfig } from "spandrel/access/config";
 import { RemoteGraphStore } from "spandrel/storage/remote-graph-store";
 
 const store = new RemoteGraphStore({ bundleUrl: process.env.SPANDREL_BUNDLE_URL! });
-const policy = new AccessPolicy(loadAccessConfig(process.env.ROOT_DIR ?? "."));
+const { config, problem } = readAccessConfig(process.env.ROOT_DIR ?? ".");
+if (problem) throw new Error(`_access/config.yaml cannot be used: ${problem}`);
+const policy = new AccessPolicy(config);
 const mcp = await createMcpServer({ store, policy });
 // Wire to the runtime's HTTP surface via the MCP SDK's
 // StreamableHTTPServerTransport.
