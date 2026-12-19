@@ -192,4 +192,47 @@ describe("createJevProvider", () => {
       provider.decide({ state: {}, questions: { q: { type: "noul", instructions: "?" } } }),
     ).rejects.toThrow(/ECONNREFUSED/);
   });
+  it("normalizes choice answers and falls back to argmax when `choice` is absent", async () => {
+    const fetchImpl: typeof fetch = vi.fn(async () =>
+      jsonResponse({
+        answers: {
+          picked: {
+            type: "choice",
+            choice: "owns",
+            confidence: 0.9,
+            probabilities: { owns: 0.9, "depends-on": 0.1 },
+          },
+          derived: { type: "choice", probabilities: { owns: 0.2, "depends-on": 0.8 } },
+        },
+      }),
+    );
+    const provider = createJevProvider({ apiKey: "k", fetchImpl });
+    const criteria = { owns: "A is responsible for B.", "depends-on": "A needs B to work." };
+    const res = await provider.decide({
+      state: {},
+      questions: {
+        picked: { type: "choice", instructions: "Which?", criteria },
+        derived: { type: "choice", instructions: "Which?", criteria },
+      },
+    });
+    expect(res.answers.picked).toEqual({
+      type: "choice",
+      choice: "owns",
+      probabilities: { owns: 0.9, "depends-on": 0.1 },
+    });
+    expect(res.answers.derived).toMatchObject({ type: "choice", choice: "depends-on" });
+  });
+
+  it("rejects a choice answer with no usable choice or probabilities", async () => {
+    const fetchImpl: typeof fetch = vi.fn(async () =>
+      jsonResponse({ answers: { q: { type: "choice", choice: "not-an-option" } } }),
+    );
+    const provider = createJevProvider({ apiKey: "k", fetchImpl });
+    await expect(
+      provider.decide({
+        state: {},
+        questions: { q: { type: "choice", instructions: "?", criteria: { a: "x", b: "y" } } },
+      }),
+    ).rejects.toThrow(/choice answer "q"/);
+  });
 });

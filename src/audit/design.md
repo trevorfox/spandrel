@@ -78,3 +78,11 @@ Defaults (`DEFAULT_WEIGHTS`):
 - **`spandrel-author` skill.** Activated at write time; calls `auditNode` against the file being edited and surfaces findings inline.
 
 All three consume the same module. Same heuristics, same thresholds (unless a caller overrides).
+
+## Judged tier (Jev graph judges)
+
+`src/audit/judge/` adds an opt-in tier (`spandrel audit --judge`) where a System One model (Jev, via `DecisionProvider`) answers narrow typed questions about edges, nodes and candidate pairs, and plain code turns the answers into the same advisory warnings. Spec: `specs/2026-12-18-jev-graph-judges.md`.
+
+Invariant — **one request per object**: every judgment about one edge, node or pair is asked in a single request, so the state is sent once and the questions run in parallel. `ObjectJudge.buildRequest` takes one object and returns one request, which enforces it. Question wording and thresholds for each object type live in one module (`judge/questions/<type>.ts`); the truth table that maps answers to warnings lives in that judge's `interpret`. A failed call is reported as a failure, never read as a "no".
+
+Judged missing links form a ranked worklist rather than a set: one per pair, ordered by relevance (`ValidationWarning.score`) and capped per source page. Relevance decides; whether a reader *needs* the target does not, because consumers choose which edges to walk from the edge description.

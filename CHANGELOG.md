@@ -4,6 +4,11 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Added (experimental `spandrel audit --judge`)
+
+- **Jev graph judges.** `spandrel audit --judge` asks Jev narrow typed questions about each typed link edge, each node description and each candidate pair, and turns the answers into advisory warnings in code. Every judgment about one object goes in a single request. New warning types: `link_mismatch`, `duplicate_node`, `content_conflict`; judged findings on descriptions and missing links reuse `weak_description`, `weak_edge_description` and `missing_link` with a `judged_*` message tag. Candidate pairs come from a new offline TF-IDF generator, merged with the embedding candidates when `--semantic` is on (judged pairs then replace the raw cosine `missing_link` findings). `--judge-plan` prints the request count without calling Jev; `--judge-scope edges,nodes,pairs` and `--judge-concurrency N` narrow a run. Judged missing links are one list ranked by relevance, at most 3 per page (`--judge-max-links N`). A failed Jev call is reported and exits 1, never read as a "no". Needs `TYPESAFE_API_KEY`. Spec: `specs/2026-12-18-jev-graph-judges.md`.
+- **`DecisionProvider` Noul questions accept `criteria`** (`{ true, false }` descriptions of what yes and no mean).
+
 ## [0.15.0] — 2026-12-18
 
 Experimental `collect_context` changes. The pack now opens one to three bodies, picked by a final ranking that reads the strongest candidates side by side, instead of every node the walk liked; on new held-out tasks this kept answer quality level with 27% fewer agent tokens. Links into an opened node are listed on that node (`incoming`), the MCP tool returns YAML, and the tool is presented as the agent's first call. Library callers reading the pack should note the renamed `coverage.finalRankRan` and the new `nodes[].incoming`.

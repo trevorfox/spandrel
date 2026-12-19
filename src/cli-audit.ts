@@ -32,7 +32,11 @@ import {
   computeContentHash,
   openStore,
 } from "./audit/embeddings-store.js";
-import { findMissingLinks } from "./audit/missing-links.js";
+import { findMissingLinks, type MissingLinkCandidate } from "./audit/missing-links.js";
+import { ALL_JUDGE_SCOPES, parseJudgeScopes, planJudges, runJudges, type JudgeScope } from "./audit/judge/index.js";
+import { DEFAULT_MAX_LINKS_PER_PAGE, rankMissingLinks } from "./audit/judge/pairs.js";
+import type { JudgeGraph } from "./audit/judge/types.js";
+import { createJevProvider, type DecisionProvider } from "./traversal/decision-provider.js";
 
 /**
  * The audit-pass warning types. Anything outside this set is a non-audit
@@ -64,6 +68,10 @@ const AUDIT_TYPES = new Set<ValidationWarning["type"]>([
   // Phase E1 — semantic-tier detector. Surfaces only when `--semantic` runs,
   // but the type is in the registry so `--kinds missing_link` works too.
   "missing_link",
+  // Jev graph judges — surface only when `--judge` runs.
+  "link_mismatch",
+  "duplicate_node",
+  "content_conflict",
 ]);
 
 export type AuditFormat = "human" | "json";
@@ -113,6 +121,23 @@ export interface AuditOptions {
    * Default `5`.
    */
   maxCandidatesPerNode?: number;
+  /**
+   * Run the Jev graph judges (`src/audit/judge/`): edge validity and link
+   * description quality, node description quality, and candidate-pair
+   * missing-link / duplicate / conflict checks. Needs `TYPESAFE_API_KEY`
+   * (or `decisionProvider`). One Jev request per judged object.
+   */
+  judge?: boolean;
+  /** Print how many Jev requests `--judge` would send, then stop, even with `judge` set. No API key needed. */
+  judgePlan?: boolean;
+  /** Which judges to run. Default all: edges, nodes, pairs. */
+  judgeScopes?: JudgeScope[];
+  /** Max in-flight Jev requests. Default 8. */
+  judgeConcurrency?: number;
+  /** Most judged missing-link suggestions per source page. Default 3. */
+  judgeMaxLinks?: number;
+  /** Injected provider for tests; defaults to the Jev provider. */
+  decisionProvider?: DecisionProvider;
   /**
    * Optional output sinks for tests. Defaults route to process.stdout/stderr.
    * Tests can pass capturing functions to assert on output without touching
@@ -190,6 +215,9 @@ function formatHumanLine(w: ValidationWarning): string {
  * appear in the warnings list. Returns an empty string when there are no
  * findings (callers handle the "No audit findings." message themselves so the
  * caller controls whether the empty case is silent or noisy).
+ *
+ * Scored warnings are a ranked worklist: they print last, in the order given,
+ * because grouping them by path would lose the ranking.
  */
 function renderHuman(warnings: ValidationWarning[]): string {
   if (warnings.length === 0) return "";
@@ -197,6 +225,7 @@ function renderHuman(warnings: ValidationWarning[]): string {
   // Preserve first-seen path order; group all findings under each path.
   const byPath = new Map<string, ValidationWarning[]>();
   for (const w of warnings) {
+    if (w.score !== undefined) continue;
     const list = byPath.get(w.path) ?? [];
     list.push(w);
     byPath.set(w.path, list);
@@ -206,6 +235,7 @@ function renderHuman(warnings: ValidationWarning[]): string {
   for (const [, group] of byPath) {
     for (const w of group) lines.push(formatHumanLine(w));
   }
+  for (const w of warnings) if (w.score !== undefined) lines.push(formatHumanLine(w));
   return lines.join("\n");
 }
 
@@ -239,6 +269,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
   await runAuditPass(store, referenceNow, options.rootDir);
 
   let allWarnings = await store.getWarnings();
+  let embeddingCandidates: MissingLinkCandidate[] = [];
 
   // Phase E1 — optional semantic-tier pass. Reads the per-graph embedding
   // store, runs the missing-link detector, and concatenates the resulting
@@ -264,6 +295,50 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
       return { code: 1, warnings: [] };
     }
     allWarnings = [...allWarnings, ...semResult.warnings];
+    embeddingCandidates = semResult.candidates ?? [];
+  }
+
+  // Jev graph judges. `--judge-plan` only counts requests; `--judge` runs them.
+  let judgeFailed = false;
+  if (options.judge || options.judgePlan) {
+    const graph: JudgeGraph = {
+      nodes: new Map((await store.getAllNodes()).map((n) => [n.path, n])),
+      edges: await store.getEdges(),
+      linkTypes: await store.getLinkTypes(),
+    };
+    const scopes = options.judgeScopes ?? ALL_JUDGE_SCOPES;
+    const plan = planJudges(graph, scopes, embeddingCandidates);
+    const total = plan.requests.edges + plan.requests.nodes + plan.requests.pairs;
+    stderr(
+      `judge: ${total} Jev request(s) — edges ${plan.requests.edges}, nodes ${plan.requests.nodes}, pairs ${plan.requests.pairs} (scopes: ${scopes.join(", ")})`,
+    );
+    if (options.judgePlan) return { code: 0, warnings: [] };
+
+    let provider = options.decisionProvider;
+    if (!provider) {
+      try {
+        provider = createJevProvider();
+      } catch (err) {
+        stderr(`--judge: ${(err as Error).message}`);
+        return { code: 1, warnings: [] };
+      }
+    }
+    const result = await runJudges(graph, plan, { provider, concurrency: options.judgeConcurrency });
+    // Judged pairs supersede the raw cosine candidates from --semantic.
+    if (scopes.includes("pairs")) {
+      allWarnings = allWarnings.filter((w) => !(w.type === "missing_link" && w.message.startsWith("[missing_link] ")));
+    }
+    // Missing links go last as one list, most relevant first, so a fixer can work down it.
+    const isLink = (w: ValidationWarning) => w.type === "missing_link";
+    const perPage = options.judgeMaxLinks ?? DEFAULT_MAX_LINKS_PER_PAGE;
+    const links = rankMissingLinks(result.warnings.filter(isLink), perPage);
+    allWarnings = [...allWarnings, ...result.warnings.filter((w) => !isLink(w)), ...links.kept];
+    if (links.held > 0) {
+      stderr(`judge: showing ${links.kept.length} of ${links.kept.length + links.held} missing links (top ${perPage} per page; raise with --judge-max-links)`);
+    }
+    stderr(`judge: ${result.requests} request(s) sent, ${result.inputTokens} input tokens, ${result.failures.length} failure(s)`);
+    for (const f of result.failures) stderr(`judge: ${f.judge} ${f.objectId} failed: ${f.error}`);
+    judgeFailed = result.failures.length > 0;
   }
 
   const filtered = filterAuditWarnings(allWarnings, {
@@ -287,7 +362,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     } else {
       stdout(renderQueueHuman(queue));
     }
-    return { code: 0, warnings: filtered };
+    return { code: judgeFailed ? 1 : 0, warnings: filtered };
   }
 
   if (format === "json") {
@@ -300,7 +375,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     }
   }
 
-  return { code: 0, warnings: filtered };
+  return { code: judgeFailed ? 1 : 0, warnings: filtered };
 }
 
 /**
@@ -429,6 +504,22 @@ export function parseAuditArgs(argv: string[]): AuditOptions {
         "--max-candidates-per-node",
         a.slice("--max-candidates-per-node=".length),
       );
+    } else if (a === "--judge") {
+      opts.judge = true;
+    } else if (a === "--judge-plan") {
+      opts.judgePlan = true;
+    } else if (a === "--judge-scope") {
+      opts.judgeScopes = parseJudgeScopes(argv[++i] ?? "");
+    } else if (a.startsWith("--judge-scope=")) {
+      opts.judgeScopes = parseJudgeScopes(a.slice("--judge-scope=".length));
+    } else if (a === "--judge-concurrency") {
+      opts.judgeConcurrency = parseIntFlag("--judge-concurrency", argv[++i] ?? "");
+    } else if (a.startsWith("--judge-concurrency=")) {
+      opts.judgeConcurrency = parseIntFlag("--judge-concurrency", a.slice("--judge-concurrency=".length));
+    } else if (a === "--judge-max-links") {
+      opts.judgeMaxLinks = parseIntFlag("--judge-max-links", argv[++i] ?? "");
+    } else if (a.startsWith("--judge-max-links=")) {
+      opts.judgeMaxLinks = parseIntFlag("--judge-max-links", a.slice("--judge-max-links=".length));
     } else if (!a.startsWith("--") && rootDir === undefined) {
       rootDir = a;
     }
@@ -506,7 +597,7 @@ function runSemanticPass(
     similarityThreshold?: number;
     maxCandidatesPerNode?: number;
   },
-): { warnings: ValidationWarning[]; error?: string } {
+): { warnings: ValidationWarning[]; candidates?: MissingLinkCandidate[]; error?: string } {
   const dbPath = path.join(rootDir, "_audit", "embeddings.db");
   if (!fs.existsSync(dbPath)) {
     return {
@@ -575,7 +666,7 @@ function runSemanticPass(
       type: "missing_link" as const,
       message: `[missing_link] Considered linking to ${c.target} (cos ${c.similarity.toFixed(2)})`,
     }));
-    return { warnings };
+    return { warnings, candidates };
   } finally {
     store.close();
   }
