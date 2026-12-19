@@ -31,6 +31,7 @@ import type {
   SpandrelEdge,
   SpandrelGraph,
   ValidationWarning,
+  WarningData,
   HistoryEntry,
   LinkTypeInfo,
   BuildManifest,
@@ -44,6 +45,50 @@ The static JSON Schema file is also published at the package root:
 ```ts
 import schema from "spandrel/schema.json" with { type: "json" };
 ```
+
+### Finding levels
+
+How much a `ValidationWarning` matters, in what order to work through warnings, and what to say about each. Pure functions. In a browser, import the same names from `spandrel/audit/levels.js`, which loads nothing from Node; the top-level entry does.
+
+```ts
+import {
+  WARNING_TYPES, //      every warning type
+  WARNING_SUBKINDS, //   its subkinds, by type
+  LEVELS, //             wrong, missed, polish: most important first
+  FINDING_TYPES, //      level, label, why and fix, by finding type
+  FINDING_TYPE_IDS,
+  findingType, //        the finding type of a warning
+  factsOf, //            subkind, relatedPath, linkType, data
+  describeFinding, //    { title, detail } in plain words
+  identityOf, //         equal for two findings of the same problem
+  mergeFindings, //      one entry per problem
+  rankFindings, //       by level, then by how many pages link to the page
+  compareRanked,
+  startHere, //          the first few to work on
+  countIncomingPages, // pages that link to each page
+} from "spandrel";
+
+import type {
+  WarningType,
+  WarningSubkind,
+  Level,
+  FindingType,
+  FindingSource,
+  FindingInput,
+  FindingFacts,
+  MergedFinding,
+  RankedFinding,
+} from "spandrel";
+
+const incoming = countIncomingPages(await store.getEdges());
+const ranked = rankFindings(mergeFindings(await store.getWarnings()), (path) => incoming.get(path) ?? 0);
+const first = startHere(ranked); // at most 5
+```
+
+- A `ValidationWarning` is a valid `FindingInput`. So is a warning stored by an earlier version: what its fields would say is read from its message.
+- `identityOf` returns a string that products may store, for example to remember a dismissed finding. It does not change for a finding that already exists, so `FINDING_TYPES` keys are never renamed.
+- Titles, details and headlines are for people and may be reworded in a minor version. Warning types, subkinds and finding types may be added in a minor version; handle ones you do not know (`findingType` returns `"other"`).
+- Read `relatedPath` as the address as written: it may hold a `#section`, and for a broken link it names no page.
 
 ### Storage
 
@@ -186,6 +231,9 @@ import {
   decorateLinkType,
 } from "spandrel/graph-ops.js";
 
+// The "Finding levels" names above, loadable in a browser. Stable.
+import { mergeFindings, rankFindings } from "spandrel/audit/levels.js";
+
 // Hyperlink construction for HAL-style _links blocks. Stable.
 import { nodeHref } from "spandrel/rest/shape.js";
 ```
@@ -208,13 +256,13 @@ The `spandrel` binary's subcommand surface is part of the stable public API — 
 
 - **`spandrel init [target-dir]`** — scaffold a new knowledge repo. Prompts for `name` and `description`, or pass `--name` / `--description` non-interactively.
 - **`spandrel init-mcp [root-dir]`** — emit MCP client config JSON.
-- **`spandrel compile [root-dir] [--manifest [path]]`** — compile and validate; print nodes and every warning. `--manifest` writes a JSON build manifest (default path `spandrel-manifest.json`).
+- **`spandrel compile [root-dir] [--manifest [path]]`** — compile and validate; print nodes and every warning, grouped by level. `--manifest` writes a JSON build manifest (default path `spandrel-manifest.json`).
 - **`spandrel dev [root-dir]`** — compile, watch, serve REST + viewer + per-node `.md` / `.json` routes on `PORT` (default `4000`).
 - **`spandrel mcp [root-dir] [--jev] [--jev-model <name>]`** — compile, watch, serve the MCP server over stdio. `--jev` registers `collect_context` using `TYPESAFE_API_KEY`; without a key it warns and serves the standard tools. A key alone does not enable it. The model resolves from `--jev-model`, then `SPANDREL_JEV_MODEL`, then `jev-latest`.
 - **`spandrel publish [root-dir] [--out <dir>] [--base <href>] [--static] [--site-url <url>] [--noindex] [--no-strip-private]`** — emit a static bundle for hosting.
 - **`spandrel mv <from> <to> [root-dir] [--dry-run] [--yes]`** — rename or move a node, cascading frontmatter-link rewrites across every referrer. Previews to stderr; requires `--yes` to mutate.
 - **`spandrel rm <path> [root-dir] [--cascade] [--dry-run] [--yes]`** — delete a node. Refuses by default when inbound declared-link referrers exist; `--cascade` strips dead link entries first. Previews to stderr; requires `--yes` to mutate.
-- **`spandrel audit [root-dir] [--kinds <list>] [--format human|json] [--node <path>] [--severity all|advisory|warning] [--priority] [--semantic] [--semantic-model <name>] [--similarity-threshold <0..1>] [--max-candidates-per-node <int>]`** — query the advisory audit findings produced by the audit pass. Exits 0 in all normal cases (audit is advisory, never blocks). `--priority` groups findings by node and prints a ranked queue (heavy-fan-in, stale, weak-described nodes float to the top); score = `findingCount + 1.5·inDegree + 0.005·ageDays`. With `--format json`, `--priority` emits an array of `QueueItem` records: `{ path, score, scoreBreakdown: { findingCount, inDegree, ageDays }, warnings: ValidationWarning[] }` sorted by `score` descending, alphabetical tiebreak. `--node` and `--kinds` filter *before* ranking. As of WS-C3, `--kinds` also accepts the collection-schema validator codes (`missing_required_field`, `field_enum_violation`, `schema_violation`, `missing_required_link`, `disallowed_link_type`, `link_target_mismatch`, `missing_required_subcollection`, `naming_violation`, `invalid_graph_schema`). As of Phase E1, `--semantic` runs the missing-link detector against the cache populated by `spandrel embed` (errors with exit 1 if the cache is missing or stale, pointing at `spandrel embed`). `--semantic` adds the `missing_link` warning type to `--kinds`. `--semantic-model` auto-detects from the store (errors with a "pass --semantic-model" hint only when the store contains multiple models); `--similarity-threshold` defaults to `0.75`; `--max-candidates-per-node` defaults to `5`.
+- **`spandrel audit [root-dir] [--kinds <list>] [--format human|json] [--node <path>] [--severity all|advisory|warning] [--priority] [--semantic] [--semantic-model <name>] [--similarity-threshold <0..1>] [--max-candidates-per-node <int>]`** — query the advisory audit findings produced by the audit pass. Human output groups them by level, most important first; `--format json` keeps the order the checks produced them in. Exits 0 in all normal cases (audit is advisory, never blocks). `--priority` groups findings by node and prints a ranked queue (heavy-fan-in, stale, weak-described nodes float to the top); score = `findingCount + 1.5·inDegree + 0.005·ageDays`. With `--format json`, `--priority` emits an array of `QueueItem` records: `{ path, score, scoreBreakdown: { findingCount, inDegree, ageDays }, warnings: ValidationWarning[] }` sorted by `score` descending, alphabetical tiebreak. `--node` and `--kinds` filter *before* ranking. As of WS-C3, `--kinds` also accepts the collection-schema validator codes (`missing_required_field`, `field_enum_violation`, `schema_violation`, `missing_required_link`, `disallowed_link_type`, `link_target_mismatch`, `missing_required_subcollection`, `naming_violation`, `invalid_graph_schema`). As of Phase E1, `--semantic` runs the missing-link detector against the cache populated by `spandrel embed` (errors with exit 1 if the cache is missing or stale, pointing at `spandrel embed`). `--semantic` adds the `missing_link` warning type to `--kinds`. `--semantic-model` auto-detects from the store (errors with a "pass --semantic-model" hint only when the store contains multiple models); `--similarity-threshold` defaults to `0.75`; `--max-candidates-per-node` defaults to `5`.
 
 - **`spandrel embed [root-dir] [--provider local|openai|ollama] [--model <name>] [--yes]`** — populate the per-graph embedding cache at `<root-dir>/_audit/embeddings.db` (gitignored by default). Pre-condition for `spandrel audit --semantic`. Idempotent: only nodes whose `(path, sha256(name+description+body), model)` triple isn't already cached are re-embedded. Companion-file nodes (`kind: "document"`) are skipped. **Default provider is `local`** — a JS-native ONNX runtime via `fastembed` that requires zero setup. Downloads a ~25MB model file (`Xenova/all-MiniLM-L6-v2`, 384 dim) to `~/.cache/spandrel/embeddings/` (or `$XDG_CACHE_HOME/spandrel/embeddings/`) on first use and caches it for subsequent runs. OpenAI provider (`--provider openai`) uses `text-embedding-3-small` and reads `OPENAI_API_KEY` from the env. Ollama provider (`--provider ollama`) uses `nomic-embed-text` against `http://localhost:11434` (overridable via `OLLAMA_HOST`). With OpenAI and an estimated cost ≥ $0.10, prompts `[Y/n]` before making API calls; `--yes` skips. Local and Ollama are free → no prompt. Exit codes: 0 success, 1 operational failure (compile error, provider error, etc.), 2 user aborted the cost prompt.
 
@@ -230,6 +278,7 @@ Anything not listed above is internal. In particular:
 - Anything under `spandrel/storage/` other than `InMemoryGraphStore` and the `GraphStore` / `EdgeFilter` types — alternative reference implementations may come and go.
 - Anything under `spandrel/server/` other than the top-level MCP exports — protocol-layer wiring is implementation detail.
 - Anything under `spandrel/rest/` other than `nodeHref` (sub-path) and the top-level `createRestRouter` / `actorFromRequest` / `shapeNodeAsJson` exports.
+- Anything under `spandrel/audit/` other than `spandrel/audit/levels.js`.
 - Anything under `spandrel/access/` other than the top-level access exports.
 - Anything under `spandrel/traversal/` other than the top-level guided-traversal exports — thresholds, prompts, and walk internals will change during calibration.
 - Conformance test runners — must be imported from explicit `spandrel/storage/conformance.js` and `spandrel/access/conformance.js` paths in test files only.

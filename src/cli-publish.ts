@@ -6,6 +6,7 @@ import { emitGraph } from "./compiler/emit-graph.js";
 import { loadAccessConfig } from "./access/config.js";
 import { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
 import type { AccessLevel, Actor } from "./access/types.js";
+import { shapeWarnings } from "./access/warnings.js";
 import type { SpandrelNode, SpandrelEdge, ValidationWarning } from "./compiler/types.js";
 import { InMemoryGraphStore } from "./storage/in-memory-graph-store.js";
 import type { GraphStore } from "./storage/graph-store.js";
@@ -168,8 +169,9 @@ export async function stripPrivateNodes(
   // Warnings ride along for the publisher's own benefit, but any warning
   // attached to a stripped node goes with it — a public reader has no way
   // to act on those.
-  const warnings: ValidationWarning[] = (await source.getWarnings()).filter((w) =>
-    visiblePaths.has(w.path)
+  const warnings: ValidationWarning[] = await shapeWarnings(
+    { store: source, policy, actor },
+    (await source.getWarnings()).filter((w) => visiblePaths.has(w.path))
   );
   await filtered.replaceWarnings(warnings);
 

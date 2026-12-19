@@ -13,9 +13,40 @@ export type {
   SpandrelEdge,
   SpandrelGraph,
   ValidationWarning,
+  WarningData,
   HistoryEntry,
   LinkTypeInfo,
 } from "./compiler/types.js";
+
+// Finding levels — how much a warning matters, in what order, in plain words.
+// Browsers import these from "spandrel/audit/levels.js" instead.
+export {
+  WARNING_TYPES,
+  WARNING_SUBKINDS,
+  LEVELS,
+  FINDING_TYPES,
+  FINDING_TYPE_IDS,
+  findingType,
+  factsOf,
+  describeFinding,
+  identityOf,
+  mergeFindings,
+  rankFindings,
+  compareRanked,
+  startHere,
+  countIncomingPages,
+} from "./audit/levels.js";
+export type {
+  WarningType,
+  WarningSubkind,
+  Level,
+  FindingType,
+  FindingSource,
+  FindingInput,
+  FindingFacts,
+  MergedFinding,
+  RankedFinding,
+} from "./audit/levels.js";
 
 // Storage
 export type { GraphStore, EdgeFilter } from "./storage/graph-store.js";

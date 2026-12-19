@@ -4,6 +4,20 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Everything is additive: messages, existing fields, JSON order, exit codes and thresholds are unchanged.
+
+### Added
+
+- **Finding levels.** `mergeFindings`, `rankFindings`, `startHere`, `describeFinding`, `identityOf` and `findingType` sort findings by level and then by how many pages link to the page, join findings that are the same problem, pick the first few to work on, and explain each in plain words. Also in a module a browser can load: `spandrel/audit/levels.js`. Findings stored by earlier versions work too and keep the same identity. Spec: `specs/2026-12-19-finding-levels.md`.
+- **Fields on `ValidationWarning`.** Optional `subkind`, `relatedPath`, `linkType` and `data` (word counts, days, terms and similar), filled in by every check that has them. They appear in `audit --format json`, `graph.json` and MCP and REST warnings.
+- **`WARNING_TYPES` and `WARNING_SUBKINDS`.** The list of warning types and subkinds as values, so a consumer can test that it handles all of them.
+- **`countIncomingPages(edges)`.** How many pages link to each page: pages, not links, without a page's links to itself.
+
+### Changed
+
+- **`spandrel audit` and `spandrel compile` group findings by level** in their human-readable output, most important first, then by how many pages link to the page. Each finding is printed on the same line as before; only the order and the headings are new. Judged missing links are therefore no longer one list by relevance here; `--format json` keeps that order. `--priority`, `dev` and `mcp` are unchanged.
+- **The other page of a warning follows the access policy.** `publish`, MCP and REST leave out `relatedPath` and `linkType` when the reader would not be shown a link between the two pages.
+
 ## [0.16.0] — 2026-12-18
 
 Experimental `spandrel audit --judge`: Jev reads links, descriptions and likely page pairs, and reports wrong links, missing links, duplicates and conflicts as advisory warnings. It needs a TypeSafe API key and sends page excerpts to TypeSafe; use `--judge-plan` to count the requests first. Missing-link suggestions follow `_access/config.yaml`. Nothing changes for graphs that do not use the flag.

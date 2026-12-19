@@ -60,7 +60,7 @@ A three-layer toolchain produces the artifact above:
 
 Spandrel ships with tools to evaluate graph quality, so you can answer *"is this graph good?"* rather than guess.
 
-- **`spandrel audit`** — cheap heuristics flag low-signal descriptions, stub markers, thin bodies, weak edges.
+- **`spandrel audit`** — cheap heuristics flag low-signal descriptions, stub markers, thin bodies, weak edges. Findings are listed by what they can do to an agent's answer: wrong answers, missed answers, polish.
 - **`spandrel audit --semantic`** — embeddings surface missing links between concepts that read like neighbors but aren't connected.
 - **`spandrel audit --judge`** (experimental) — Jev (TypeSafe) judges each typed link (does it hold, does its description say why), each node description (a claim, distinct from its siblings, agrees with the body), whether short frontmatter values such as `status` agree with the body, and each TF-IDF or embedding candidate pair (missing link, duplicate, conflicting facts). One request per object. Missing links come out as one list, most relevant first, capped per page, and never from a page to one that some of its readers cannot see. `--judge-plan` prints the request count first. Needs `TYPESAFE_API_KEY`.
 - **Task-fidelity harness** (`test/fidelity/`) — runs curated questions through a Claude Code subprocess against your graph's MCP and scores answers with an LLM judge. Measures whether a structural change improved or degraded agent performance on real tasks.

@@ -9,7 +9,7 @@
  * specs/2026-05-10-authoring-audit-heuristics.md.
  */
 
-import type { SpandrelNode, ValidationWarning } from "../compiler/types.js";
+import type { SpandrelNode, ValidationWarning, WarningData } from "../compiler/types.js";
 
 export type FindingKind =
   | "toc_overlap"
@@ -34,6 +34,10 @@ export interface Finding {
   severity: FindingSeverity;
   message: string;
   detail?: Record<string, unknown>;
+  /** Copied as they are to the `ValidationWarning`. */
+  relatedPath?: string;
+  linkType?: string;
+  data?: WarningData;
 }
 
 /**

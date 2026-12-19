@@ -29,6 +29,7 @@ import { publish, parsePublishArgs, resolveBundleDir } from "./cli-publish.js";
 import { runMv, parseMvArgs } from "./cli-mv.js";
 import { runRm, parseRmArgs } from "./cli-rm.js";
 import { cliAudit } from "./cli-audit.js";
+import { renderByLevel } from "./cli-findings.js";
 import { cliEmbed } from "./cli-embed.js";
 import { validatePlugin, type Issue } from "./cli-validate-plugin.js";
 import { emitGraph } from "./compiler/emit-graph.js";
@@ -740,9 +741,8 @@ async function compileOnly(argv: string[]) {
 
   if (warnings.length > 0) {
     console.log("\nWarnings:");
-    for (const w of warnings) {
-      console.log(`  [${w.type}] ${w.path}: ${w.message}`);
-    }
+    const lines = renderByLevel(warnings, await store.getEdges(), (w) => `  [${w.type}] ${w.path}: ${w.message}`);
+    console.log(lines.join("\n"));
   }
 
   console.log("\nNodes:");

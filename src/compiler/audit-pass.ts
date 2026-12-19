@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { GraphStore } from "../storage/graph-store.js";
 import type { ValidationWarning } from "./types.js";
+import type { WarningSubkind } from "./warning-types.js";
 import { auditNode } from "../audit/heuristics.js";
 import type {
   EdgeAuditInput,
@@ -136,11 +137,24 @@ function findingKindToWarningType(
   }
 }
 
+/** The typed fields of a Finding's ValidationWarning; everything but its path and message. */
+function findingFields({ kind, detail, relatedPath, linkType, data }: Finding): Omit<ValidationWarning, "path" | "message"> {
+  const type = findingKindToWarningType(kind);
+  const subkind = (type === "weak_description" ? kind : detail?.subkind) as WarningSubkind | undefined;
+  return {
+    type,
+    ...(subkind && { subkind }),
+    ...(relatedPath && { relatedPath }),
+    ...(linkType && { linkType }),
+    ...(data && { data }),
+  };
+}
+
 /**
  * Format a Finding's `message` for the ValidationWarning. Prefixes with the
  * Finding kind in brackets (e.g. `[toc_overlap]`); if the Finding carries a
  * `subkind` in `detail`, includes it as `[kind.subkind]`. The bracketed prefix
- * lets CLI consumers grep on subcode without parsing a separate detail field.
+ * lets people grep CLI output by subcode; programs read `ValidationWarning.subkind`.
  */
 function formatFindingMessage(finding: Finding): string {
   const subkind = finding.detail?.subkind;
@@ -341,7 +355,7 @@ export async function runAuditPass(
     for (const finding of findings) {
       auditWarnings.push({
         path: node.path,
-        type: findingKindToWarningType(finding.kind),
+        ...findingFields(finding),
         message: formatFindingMessage(finding),
       });
     }
@@ -506,12 +520,8 @@ function collectSchemaWarnings(
   return warnings;
 }
 
-function schemaToValidation(w: SchemaWarning): ValidationWarning {
-  return {
-    path: w.path,
-    type: w.code,
-    message: w.message,
-  };
+function schemaToValidation({ code, ...rest }: SchemaWarning): ValidationWarning {
+  return { ...rest, type: code };
 }
 
 /**

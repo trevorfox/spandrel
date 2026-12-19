@@ -237,6 +237,8 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       out.push({
         path: pair.a,
         type: "duplicate_node",
+        subkind: "judged",
+        relatedPath: pair.b,
         message:
           `[duplicate_node.judged] ${pair.a} and ${pair.b} are about the same thing (p=${fmt(same.p)}) ` +
           `and one repeats the other (p=${fmt(redundant.p)}); merge them, or leave them if the overlap is intended.`,
@@ -248,6 +250,8 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       out.push({
         path: pair.a,
         type: "content_conflict",
+        subkind: "judged",
+        relatedPath: pair.b,
         message: `[content_conflict.judged] ${pair.a} and ${pair.b} appear to state contradictory facts about the same subject (p=${fmt(conflict.p)}).`,
       });
     }
@@ -256,11 +260,12 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
     const d = linkDirections(pair, res, graph).find((x) => x.allowed);
     if (d) {
       let suggestion = "";
+      let linkType: string | undefined;
       if (types.size > 0) {
         const fits = noul(res, d.fits);
         if (fits.reading === "yes") {
-          const stem = types.size === 1 ? [...types.keys()][0] : choice(res, d.type);
-          suggestion = ` Suggested type: ${stem}.`;
+          linkType = types.size === 1 ? [...types.keys()][0] : choice(res, d.type);
+          suggestion = ` Suggested type: ${linkType}.`;
         } else if (fits.reading === "no") {
           suggestion = " No declared link type clearly fits.";
         }
@@ -269,6 +274,9 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       out.push({
         path: d.from,
         type: "missing_link",
+        subkind: "judged",
+        relatedPath: d.to,
+        ...(linkType && { linkType }),
         score: d.r.p,
         message:
           `[missing_link.judged] ${d.from} → ${d.to}: ${d.from} refers to what ${d.to} describes ` +
