@@ -24,6 +24,7 @@ import {
 import { PAIR_Q as PQ } from "../src/audit/judge/questions/pair.js";
 import type { CandidatePair, JudgeGraph } from "../src/audit/judge/types.js";
 import { missingLinkWarning } from "../src/audit/missing-links.js";
+import type { GraphStore } from "../src/storage/graph-store.js";
 import type { DecisionAnswer, DecisionRequest } from "../src/traversal/decision-provider.js";
 
 const NOW = "2026-06-01T00:00:00Z";
@@ -81,7 +82,8 @@ const FILES: Record<string, string> = {
   "recipes/DESIGN.md": page("graph:\n  outgouing_links: {}"),
 };
 
-async function compiled(): Promise<ValidationWarning[]> {
+/** The bakery, compiled and audited. Its store holds every page the other warnings here are about. */
+export async function withBakery<T>(use: (store: GraphStore) => Promise<T>): Promise<T> {
   return withGraph(FILES, async (dir) => {
     const store = await compile(dir);
     const updated: Record<string, string> = { "/shops/harbor": daysAgo(800), "/shops/mill": daysAgo(800), "/shops/station": daysAgo(10), "/shops": daysAgo(10), "/shops/far": daysAgo(10) };
@@ -92,7 +94,7 @@ async function compiled(): Promise<ValidationWarning[]> {
     }));
     await store.replaceEdges([...(await store.getEdges()), ...extra]);
     await runAuditPass(store, NOW, dir);
-    return store.getWarnings();
+    return use(store);
   });
 }
 
@@ -159,7 +161,7 @@ function judged(): ValidationWarning[] {
 /** Every type and subkind Spandrel can emit, at least once each. */
 export async function everyWarning(): Promise<ValidationWarning[]> {
   return [
-    ...(await compiled()),
+    ...(await withBakery((store) => store.getWarnings())),
     ...(await timedOut()),
     ...judged(),
     missingLinkWarning({ source: "/shops/harbor", target: "/shops/mill", similarity: 0.82, reason: "high_similarity_no_edge" }),

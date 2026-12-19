@@ -166,9 +166,8 @@ export async function stripPrivateNodes(
   );
   await filtered.replaceEdges(edges);
 
-  // Warnings ride along for the publisher's own benefit, but any warning
-  // attached to a stripped node goes with it — a public reader has no way
-  // to act on those.
+  // Warnings ride along for the publisher's own benefit. One that is on a
+  // stripped node, or says anything about one, stays behind.
   const warnings: ValidationWarning[] = await shapeWarnings(
     { store: source, policy, actor },
     (await source.getWarnings()).filter((w) => visiblePaths.has(w.path))

@@ -4,11 +4,27 @@ Reference implementation of the [Access Policy](../../docs/architecture/access-p
 
 ## Files
 
-- `policy.ts` — `AccessPolicy` class. Implements the four contract methods: `resolveLevel`, `canWrite`, `shapeNode`, `shapeEdge`. Stateless after construction.
+- `policy.ts` — `AccessPolicy` class. Implements the four contract methods: `resolveLevel`, `canWrite`, `shapeNode`, `shapeEdge`, `seesEverything` and `resolveUnknownPage`. Stateless after construction.
 - `types.ts` — `Actor`, `AccessLevel`, `AccessConfig`, `Policy`, `ShapedNode`, `ShapedEdge`. The Actor is three-tier (anonymous / identified / authenticated), per the access-policy spec.
 - `config.ts` — `loadAccessConfig(rootDir)` reads `_access/config.yaml` from a knowledge-repo root.
-  `readAccessConfig(rootDir)` tells a missing file from a broken one, for callers where treating broken as open would be unsafe (`spandrel audit --judge`). `shapeWarnings` (`warnings.ts`) leaves out a warning's `relatedPath` and `linkType` unless a link between the two pages would be shown; every surface that sends warnings to a reader uses it. `policyAudiences(config)` in `policy.ts` lists one actor per audience, for checks that must hold for every reader.
+  `readAccessConfig(rootDir)` tells a missing file from a broken one, for callers where treating broken as open would be unsafe (`spandrel audit --judge`). `policyAudiences(config)` in `policy.ts` lists one actor per audience, for checks that must hold for every reader.
+- `warnings.ts` — `shapeWarnings`: the warnings an actor may see. Every surface that sends warnings to a reader uses it. See below.
 - `conformance.ts` — `runAccessPolicyConformance(factory)` runs the four invariants against any AccessPolicy implementation. The default factory uses this package's class.
+
+## Warnings
+
+A warning on a visible page can still give a hidden one away: it names the page, quotes a rule from its `DESIGN`, or counts links to it. `shapeWarnings` decides from a table (`BY_TYPE`, `BY_SUBKIND`) that says what each type speaks of besides its own page. A new warning type does not compile until it has an entry.
+
+- **Left out whole, not reworded.** A reworded warning ("has a child not mentioned in its content") still says that something is hidden, and there would be a second set of messages to keep safe. It would also have to change `data`, `linkType` and finding identity. A warning exists to be acted on, and this reader cannot act on it.
+- **`content` on its own page**, as for `validate`: warnings quote descriptions, frontmatter and body text.
+- **The pages it names**: `exists` where the warning only speaks of a link (the rule for showing a link), `content` where it tells what the other page says (duplicates, conflicts, judged links).
+- **Rules from a `DESIGN`**: `content` on that page.
+- **Counts, and claims that there are none** (`orphan_node`, `staleness.high_fanin`, `missing_required_link` and others): only for readers who can read every page. If `orphan_node` were shown whenever it is true, a page with no visible links and no warning would have a hidden link.
+- **In doubt, out.** The message is checked even when there are fields, since it is what people read. One that does not read as Spandrel wrote it, or a type Spandrel does not have, is left out.
+- **A page that is not in the graph** has no metadata. `resolveUnknownPage(actor, path)` then gives nothing through a rule that depends on metadata, such as a deny rule.
+- **Whoever may see everything** (`seesEverything`) gets every warning, unread. This is read from the config, so it applies only to the plain class. A host that overrides `resolveLevel` or `shapeEdge` has rules the config does not show, also when there is no config: each warning is then checked through those methods, for every reader. Types Spandrel does not have are left out for everyone there, unless the host overrides `seesEverything` as well.
+
+The `dev` server's raw `/graph.json` is the author's own view and is not filtered.
 
 ## Where the config lives
 

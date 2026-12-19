@@ -23,6 +23,8 @@ Reference implementation of the [REST](../../docs/architecture/rest.md) wire sur
 | GET | `/search?q=&path=` | `search.ts` | keyword search results, scoped optionally to a subtree. Access-gated identically to the MCP `search` tool (shared `resolveSearch`): results need `description`, body matches and snippets need `content`, link-metadata matches need the far endpoint at `exists` or higher |
 | GET | `/linkTypes` | `linkTypes.ts` | declared link-type vocabulary |
 
+The `warnings` in `PUT` and `move` results are those the actor may see ([`shapeWarnings`](../access/design.md#warnings)).
+
 The root node lives at `/node` (without a trailing slash) and `/content`. Nested paths use the literal node path with a leading slash: `/clients/acme` → `/node/clients/acme`.
 
 ## Node JSON shape
