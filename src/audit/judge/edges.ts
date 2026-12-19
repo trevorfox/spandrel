@@ -51,7 +51,6 @@ import {
   EDGE_QUESTION_IDS,
   EDGE_THRESHOLDS,
   TARGET_FITS_TYPE,
-  TARGET_FITS_UNDEFINED_TYPE,
   RELATIONSHIP_CONTRADICTED,
   type EdgeQuestionId,
 } from "./questions/edge.js";
@@ -134,7 +133,7 @@ export function buildEdgeRequest(edge: SpandrelEdge, graph: JudgeGraph): Decisio
     const source = graph.nodes.get(edge.from)!;
     const target = graph.nodes.get(edge.to)!;
     if (!recordFields(source, Infinity).some((f) => fieldConfirmsLink(f, edge.linkType!, target))) {
-      questions[EDGE_QUESTION_IDS.targetFitsType] = state.link.type_description ? TARGET_FITS_TYPE : TARGET_FITS_UNDEFINED_TYPE;
+      questions[EDGE_QUESTION_IDS.targetFitsType] = TARGET_FITS_TYPE;
       const fields = recordFields(source);
       questions[EDGE_QUESTION_IDS.relationContradicted] = RELATIONSHIP_CONTRADICTED;
       if (fields.length > 0) state.source.fields = Object.fromEntries(fields.map((f) => [f.key, f.value]));

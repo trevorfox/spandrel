@@ -130,14 +130,19 @@ Levels come from `AccessPolicy.resolveLevel` with each page's frontmatter, as on
 
 **Dates.** A date is sent and shown as the day alone (`2026-05-01`), also when a store returns it as an ISO string.
 
-## Link types nobody defined
+## Links about the page itself
 
-A link can be about the page rather than its subject: `owned-by` from a page about a supplier to the person here who looks after it. Read as a sentence about the supplier, it looks like the wrong kind. Two changes:
+A link can be about the page rather than its subject: `owned-by` from a page about a supplier to the person here who looks after it. Read as a sentence about the supplier, it looks like the wrong kind. A field that confirms the link settles it without the model (see Frontmatter).
 
-- **A field that confirms the link settles it** (see Frontmatter). This needs no model.
-- **A type without a description gets its own question** (`TARGET_FITS_UNDEFINED_TYPE`). Nothing says which sense the author meant, so not knowing the sense is no evidence of a mistake: one common sense that works is enough, also one about the page itself. A type with a description keeps the measured question below, word for word.
+**Tried and rejected: a looser question for types without a description.** It accepted any one common sense of the type, also one about the page itself. Both wordings were asked in one live request per link, on 60 invented links whose types had no description. Flagged means a probability of 0.3 or lower.
 
-**Not measured yet.** The second change could let some real mismatches through. Before relying on it, compare both wordings in one request per link, as below, on invented links: 48 like those in the next section and 12 where the link is about the page. That is 60 requests.
+| Links | Current wording | Looser wording |
+|---|---|---|
+| 24 right | 0 flagged, 3 unsure | 0 flagged, 0 unsure |
+| 24 wrong | 18 flagged, 6 unsure | 0 flagged, 17 unsure, 7 called right |
+| 12 about the page itself | 0 flagged, 9 unsure | 0 flagged, 0 unsure |
+
+The looser wording caught no wrong link, not even a web shop `owned-by` standup notes (0.32), and the current one raised no false alarm. So every type gets the current question. Do not try a looser wording again without a new idea.
 
 ## Link types that read as nouns
 

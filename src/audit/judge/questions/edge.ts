@@ -37,8 +37,8 @@ export const EDGE_THRESHOLDS: Record<EdgeQuestionId, { yes: number; no: number }
 
 /**
  * Asked when the edge has a link type and no field states the relationship.
- * Asks for the link to be read as a sentence because many types read as a noun too (`tests`, `guides`, `plans`):
- * asked what the type "names" or "points to", the model expected a page of
+ * Asks for the link to be read as a sentence because many types read as a
+ * noun too (`tests`, `guides`, `plans`): asked what the type "names" or "points to", the model expected a page of
  * tests, and called the thing being tested the wrong kind.
  */
 export const TARGET_FITS_TYPE: DecisionQuestion = {
@@ -49,28 +49,6 @@ export const TARGET_FITS_TYPE: DecisionQuestion = {
   criteria: {
     true: "`target` is something `source` could stand in that relationship to (for example, a system `owned-by` a team).",
     false: "`target` is the wrong kind of thing for that relationship (for example, a system `owned-by` a meeting note).",
-  },
-};
-
-/**
- * The same question for a type without a description. Nothing then says which
- * sense the author meant, and a link is often about the page rather than its
- * subject (`owned-by` from a page about another company to whoever looks after
- * that page). Not knowing the sense is no evidence that the link is wrong, so
- * one sense that works is enough.
- */
-export const TARGET_FITS_UNDEFINED_TYPE: DecisionQuestion = {
-  type: "noul",
-  instructions:
-    `${TARGET_FITS_TYPE.instructions} \`link.type\` has no definition here, so one common sense in which the link is right is enough. ` +
-    "That can be a sense about the page itself, such as who looks after it, rather than about the thing the page describes.",
-  criteria: {
-    true:
-      "In at least one common sense of `link.type`, `target` is something `source`, or the page about it, could stand in " +
-      "that relationship to (for example, a system `owned-by` a team).",
-    false:
-      "In every common sense of `link.type`, `target` is the wrong kind of thing for that relationship " +
-      "(for example, a system `owned-by` a meeting note).",
   },
 };
 

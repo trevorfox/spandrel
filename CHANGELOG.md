@@ -11,10 +11,6 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 - **A field only confirms a link that runs the same way.** `owner: jane` no longer confirms an `owns` link, nor `replaced_by` a `replaces` link, so a link that points the wrong way is checked. A confirming field now also counts when the page has more than 12 fields.
 - **Dates in "Frontmatter says ..." read as plain dates**, such as `2026-05-01`, also from a store that keeps frontmatter as JSON. The model is sent the same short form.
 
-### Changed
-
-- **`audit --judge` asks a fairer question about link types without a description.** One common sense in which the link is right is now enough, also a sense about the page itself. Types with a description get the same question as before.
-
 ## [0.17.0] — 2026-12-19
 
 Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Messages, existing fields, JSON order, exit codes and thresholds are unchanged.
