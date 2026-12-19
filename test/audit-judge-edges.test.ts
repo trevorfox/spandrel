@@ -116,6 +116,16 @@ describe("edge judge — request shape (one request per edge)", () => {
     expect((req.state as EdgeState).link).toEqual({ type: "owned-by", type_description: "The team accountable for this thing" });
   });
 
+  it("asks whether the link reads as a relationship, not whether the target is what the type names", () => {
+    // `tests`, `guides` and `documents` read as nouns too: asked what the type
+    // "names", the model expects a page of tests, not the thing tested.
+    const q = buildEdgeRequest(typedOnly, graph([typedOnly], []))!.questions[Q.targetFitsType];
+    if (q.type !== "noul") throw new Error("expected noul");
+    const text = JSON.stringify(q);
+    expect(text).toContain("as the subject");
+    expect(text).not.toMatch(/link type names|link points to/);
+  });
+
   it("omits type_description when the link type is not declared", () => {
     const req = buildEdgeRequest(typedOnly, graph([typedOnly], []))!;
     expect((req.state as EdgeState).link).toEqual({ type: "owned-by" });

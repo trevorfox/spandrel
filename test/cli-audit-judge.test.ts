@@ -147,4 +147,69 @@ describe("audit --judge", () => {
       if (prev !== undefined) process.env.TYPESAFE_API_KEY = prev;
     }
   });
+
+  describe("access boundaries", () => {
+    const PUBLIC_ROUTES = "roles:\n  public: { default: true }\npolicies:\n  public: { paths: ['/routes/**'], access_level: content, operations: [read] }\n";
+
+    /** The fixture without its link, so North Route and Teal Crew are a missing-link pair. */
+    async function run(config: string | null, opts: { judgePlan?: boolean; judgeScopes?: ("edges" | "nodes" | "pairs")[] } = {}) {
+      const dir = fixture();
+      const north = path.join(dir, "routes/north.md");
+      fs.writeFileSync(north, fs.readFileSync(north, "utf8").replace(/links:[\s\S]*?---/, "---"));
+      if (config !== null) write(dir, "_access/config.yaml", config);
+      const err = sink();
+      const p: DecisionProvider = {
+        model: "mock",
+        async decide(req) {
+          const answers: DecisionResponse["answers"] = {};
+          const state = req.state as { a: { path: string }; b: { path: string } };
+          // Pages under /routes are the more relevant source of every pair.
+          const refers = (side: "a" | "b") => (state[side].path.startsWith("/routes") ? 0.95 : 0.9);
+          for (const id of Object.keys(req.questions)) {
+            const side = /^([ab])_refers_to_/.exec(id)?.[1] as "a" | "b" | undefined;
+            answers[id] = { type: "noul", probability: side ? refers(side) : 0.5 };
+          }
+          return { answers, latencyMs: 0 };
+        },
+      };
+      const res = await runAudit({
+        rootDir: dir, judge: true, judgeScopes: ["pairs"], kinds: ["missing_link"], decisionProvider: p,
+        stdout: () => {}, stderr: err.write, ...opts,
+      });
+      return { res, err: err.lines.join("\n") };
+    }
+
+    it("suggests across the sections when there is no config, and says nothing about access", async () => {
+      const { res, err } = await run(null);
+      expect(res.warnings.some((w) => w.path.startsWith("/routes") && w.message.includes("→ /crews"))).toBe(true);
+      expect(err).not.toMatch(/access/);
+    });
+
+    it("never suggests a link from a public page to a hidden one, and reports how many it held back", async () => {
+      const { res, err } = await run(PUBLIC_ROUTES);
+      expect(res.code).toBe(0);
+      expect(res.warnings.filter((w) => w.path.startsWith("/routes") && w.message.includes("→ /crews"))).toEqual([]);
+      expect(err).toMatch(/judge: held back [1-9]\d* missing link\(s\)/);
+    });
+
+    it.each([["bad YAML", "roles: [\n"], ["wrong shape", "hello\n"]])("%s: suggests no links, says why, and exits 1", async (_l, text) => {
+      const { res, err } = await run(text);
+      expect(res.warnings).toEqual([]);
+      expect(res.code).toBe(1);
+      expect(err).toMatch(/_access\/config\.yaml/);
+      expect(err).toMatch(/no missing links are suggested/);
+    });
+
+    it("--judge-plan reports a broken config too", async () => {
+      const { res, err } = await run("hello\n", { judgePlan: true });
+      expect(res.code).toBe(1);
+      expect(err).toMatch(/no missing links are suggested/);
+    });
+
+    it("a broken config does not matter when no pairs are judged", async () => {
+      const { res, err } = await run("hello\n", { judgeScopes: ["nodes"] });
+      expect(res.code).toBe(0);
+      expect(err).not.toMatch(/_access/);
+    });
+  });
 });

@@ -21,6 +21,7 @@ export async function runJudge<O>(
   const failures: JudgeFailure[] = [];
   let requests = 0;
   let inputTokens = 0;
+  let heldByAccess = 0;
 
   await mapWithConcurrency(work, opts.concurrency ?? DEFAULT_CONCURRENCY, async ({ obj, id }) => {
     const req = judge.buildRequest(obj, graph);
@@ -31,6 +32,7 @@ export async function runJudge<O>(
       const res = await opts.provider.decide(req);
       inputTokens += res.inputTokens ?? 0;
       warnings.push(...judge.interpret(obj, res, graph));
+      heldByAccess += judge.heldByAccess?.(obj, res, graph) ?? 0;
     } catch (err) {
       failures.push({ judge: judge.kind, objectId: id, error: err instanceof Error ? err.message : String(err) });
     }
@@ -39,7 +41,7 @@ export async function runJudge<O>(
   // Deterministic output order regardless of completion order.
   warnings.sort((x, y) => x.path.localeCompare(y.path) || x.message.localeCompare(y.message));
   failures.sort((x, y) => x.objectId.localeCompare(y.objectId));
-  return { warnings, failures, requests, inputTokens };
+  return { warnings, failures, requests, inputTokens, heldByAccess };
 }
 
 export async function mapWithConcurrency<T>(

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { AccessPolicy, accessLevelAtLeast } from "../src/access/policy.js";
-import { loadAccessConfig } from "../src/access/config.js";
+import { loadAccessConfig, readAccessConfig } from "../src/access/config.js";
 import { runAccessPolicyConformance } from "../src/access/conformance.js";
 import type { AccessConfig, Actor } from "../src/access/types.js";
 import type { SpandrelNode, SpandrelEdge } from "../src/compiler/types.js";
@@ -313,6 +313,43 @@ policies:
     fs.writeFileSync(path.join(accessDir, "config.yaml"), "just a string\n");
 
     expect(loadAccessConfig(root)).toBeNull();
+  });
+});
+
+describe("readAccessConfig — tells a missing config from a broken one", () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "spandrel-access-read-"));
+  });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true });
+  });
+  const save = (text: string) => {
+    fs.mkdirSync(path.join(root, "_access"), { recursive: true });
+    fs.writeFileSync(path.join(root, "_access", "config.yaml"), text);
+  };
+
+  it("missing file → no config, no problem", () => {
+    expect(readAccessConfig(root)).toEqual({ config: null });
+  });
+
+  it("valid file → the config", () => {
+    save("roles:\n  public: { default: true }\npolicies:\n  public: { paths: ['/**'], access_level: content, operations: [read] }\n");
+    expect(readAccessConfig(root).problem).toBeUndefined();
+    expect(readAccessConfig(root).config?.policies.public.access_level).toBe("content");
+  });
+
+  it.each([["empty", ""], ["a string", "hello\n"], ["bad YAML", "roles: [\n"], ["bad level", "roles: {}\npolicies:\n  public: { paths: ['/**'], access_level: all }\n"]])(
+    "%s → a problem",
+    (_label, text) => {
+      save(text);
+      expect(readAccessConfig(root)).toEqual({ config: null, problem: expect.any(String) });
+    },
+  );
+
+  it("unreadable file → a problem", () => {
+    fs.mkdirSync(path.join(root, "_access", "config.yaml"), { recursive: true }); // a directory cannot be read as a file
+    expect(readAccessConfig(root).problem).toEqual(expect.any(String));
   });
 });
 

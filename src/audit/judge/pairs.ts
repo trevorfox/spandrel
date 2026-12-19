@@ -38,6 +38,11 @@
  * One warning per pair, in the direction with the higher R (backlinks cover
  * the reverse). Its path is the source node and its `score` is R, which
  * `rankMissingLinks` sorts and caps by.
+ * Access (`graph.access`, see `./access.ts`): a direction the policy blocks is
+ * never suggested. The other direction is offered only when it qualifies by the
+ * table above on its own answers. When the blocked direction was the better of
+ * the two, the pair counts once in `heldByAccess`, whether or not the other
+ * direction took its place. Duplicate and conflict ignore access.
  * Suggested type (only when a direction warns and the graph declares types):
  *   fits yes       → name the type (Choice top option; the single type when
  *                    only one is declared).
@@ -132,6 +137,14 @@ function declaredTypes(graph: JudgeGraph): Map<string, string | undefined> {
   return out;
 }
 
+/** Which directions the access policy lets us suggest. Both, when there is no policy. */
+function mayLink(pair: CandidatePair, graph: JudgeGraph): { ab: boolean; ba: boolean } {
+  const a = graph.nodes.get(pair.a);
+  const b = graph.nodes.get(pair.b);
+  if (!graph.access || !a || !b) return { ab: true, ba: true };
+  return { ab: graph.access.allowsLink(a, b), ba: graph.access.allowsLink(b, a) };
+}
+
 export function buildPairState(pair: CandidatePair, graph: JudgeGraph): PairState | null {
   const terms = sharedTerms(pair.a, pair.b, graph);
   const a = nodeState(graph, pair.a, terms);
@@ -139,7 +152,8 @@ export function buildPairState(pair: CandidatePair, graph: JudgeGraph): PairStat
   if (!a || !b) return null;
   const state: PairState = { a, b };
   const types = declaredTypes(graph);
-  if (!pair.linked && types.size > 0) {
+  const may = mayLink(pair, graph);
+  if (!pair.linked && types.size > 0 && (may.ab || may.ba)) {
     state.link_types = Object.fromEntries(
       [...types].map(([stem, d]) => [stem, linkTypeDescription(stem, d)]),
     );
@@ -178,6 +192,24 @@ export function shouldLink(refers: NoulReading, needs: NoulReading): boolean {
 
 const fmt = (p: number) => p.toFixed(2);
 
+function isDuplicate(res: DecisionResponse): boolean {
+  return noul(res, PAIR_Q.sameSubject).reading === "yes" && noul(res, PAIR_Q.redundant).reading === "yes";
+}
+
+/** Directions worth a link, most relevant first, each marked with whether access allows it. */
+function linkDirections(pair: CandidatePair, res: DecisionResponse, graph: JudgeGraph) {
+  // The fix for a duplicate is a merge, not a link.
+  if (pair.linked || isDuplicate(res)) return [];
+  const may = mayLink(pair, graph);
+  return [
+    { from: pair.a, to: pair.b, allowed: may.ab, refers: PAIR_Q.aRefersB, needs: PAIR_Q.aNeedsB, type: PAIR_Q.typeAB, fits: PAIR_Q.typeABFits },
+    { from: pair.b, to: pair.a, allowed: may.ba, refers: PAIR_Q.bRefersA, needs: PAIR_Q.bNeedsA, type: PAIR_Q.typeBA, fits: PAIR_Q.typeBAFits },
+  ]
+    .map((d) => ({ ...d, r: noul(res, d.refers), n: noul(res, d.needs) }))
+    .filter((d) => shouldLink(d.r.reading, d.n.reading))
+    .sort((x, y) => y.r.p - x.r.p);
+}
+
 // ---------------------------------------------------------------------------
 // Judge
 // ---------------------------------------------------------------------------
@@ -193,7 +225,7 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
     if (pair.a === pair.b) return null;
     const state = buildPairState(pair, graph);
     if (!state) return null;
-    return { state, questions: pairQuestions(declaredTypes(graph), { linked: pair.linked }) };
+    return { state, questions: pairQuestions(declaredTypes(graph), { linked: pair.linked, mayLink: mayLink(pair, graph) }) };
   },
 
   interpret(pair, res, graph): ValidationWarning[] {
@@ -201,8 +233,7 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
 
     const same = noul(res, PAIR_Q.sameSubject);
     const redundant = noul(res, PAIR_Q.redundant);
-    const duplicate = same.reading === "yes" && redundant.reading === "yes";
-    if (duplicate) {
+    if (isDuplicate(res)) {
       out.push({
         path: pair.a,
         type: "duplicate_node",
@@ -221,20 +252,9 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       });
     }
 
-    if (pair.linked || duplicate) return out;
-
     const types = declaredTypes(graph);
-    const directions = [
-      { from: pair.a, to: pair.b, refers: PAIR_Q.aRefersB, needs: PAIR_Q.aNeedsB, type: PAIR_Q.typeAB, fits: PAIR_Q.typeABFits },
-      { from: pair.b, to: pair.a, refers: PAIR_Q.bRefersA, needs: PAIR_Q.bNeedsA, type: PAIR_Q.typeBA, fits: PAIR_Q.typeBAFits },
-    ];
-    const best = directions
-      .map((d) => ({ ...d, r: noul(res, d.refers), n: noul(res, d.needs) }))
-      .filter((d) => shouldLink(d.r.reading, d.n.reading))
-      .sort((x, y) => y.r.p - x.r.p)[0];
-    if (best) {
-      const d = best;
-
+    const d = linkDirections(pair, res, graph).find((x) => x.allowed);
+    if (d) {
       let suggestion = "";
       if (types.size > 0) {
         const fits = noul(res, d.fits);
@@ -256,6 +276,11 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
       });
     }
     return out;
+  },
+
+  heldByAccess(pair, res, graph) {
+    const best = linkDirections(pair, res, graph)[0];
+    return best && !best.allowed ? 1 : 0;
   },
 };
 
