@@ -1,3 +1,4 @@
+import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
 import type { SpandrelNode, SpandrelEdge } from "../compiler/types.js";
 import type {
   AccessLevel,
@@ -30,7 +31,7 @@ export function accessLevelAtLeast(level: AccessLevel, minimum: AccessLevel): bo
  * visible only to an actor who can read that body.
  */
 export function isBodyDerivedEdge(edge: { type?: string; linkType?: string | null }): boolean {
-  return (edge.type === undefined || edge.type === "link") && edge.linkType === "mentions";
+  return (edge.type === undefined || edge.type === "link") && edge.linkType === INLINE_MENTION_LINK_TYPE;
 }
 
 export function pathMatchesPattern(nodePath: string, pattern: string): boolean {

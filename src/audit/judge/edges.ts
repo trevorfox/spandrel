@@ -17,7 +17,8 @@
  * | neither             | none: skipped (`buildRequest` returns null)       |
  *
  * `relationship_contradicted` is asked alongside target_fits_link_type, with the
- * source's frontmatter fields in state, unless one of them states the same relationship.
+ * source's frontmatter fields in state. Neither is asked when one of those
+ * fields states the same relationship: the author said it twice.
  *
  * An edge whose source or target node is not in the graph (a broken link,
  * already reported by the compiler) is skipped.
@@ -40,6 +41,7 @@
 
 import type { SpandrelEdge, SpandrelNode, ValidationWarning } from "../../compiler/types.js";
 import type { DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionResponse } from "../../traversal/decision-provider.js";
+import { INLINE_MENTION_LINK_TYPE, isInlineLink } from "../../links/inline.js";
 import { excerptBody } from "./excerpt.js";
 import { fieldConfirmsLink, recordFields } from "./fields.js";
 import {
@@ -49,6 +51,7 @@ import {
   EDGE_QUESTION_IDS,
   EDGE_THRESHOLDS,
   TARGET_FITS_TYPE,
+  TARGET_FITS_UNDEFINED_TYPE,
   RELATIONSHIP_CONTRADICTED,
   type EdgeQuestionId,
 } from "./questions/edge.js";
@@ -91,16 +94,14 @@ function linkDescription(edge: SpandrelEdge): string | undefined {
   return d ? d : undefined;
 }
 
-/** Link type the compiler gives inline markdown links in a body. */
-export const INLINE_MENTION_LINK_TYPE = "mentions";
+export { INLINE_MENTION_LINK_TYPE };
 
 /** State for one edge, or null when the edge is not judged. */
 export function buildEdgeState(edge: SpandrelEdge, graph: JudgeGraph): EdgeState | null {
   if (edge.type !== "link") return null;
-  // Inline body links: the compiler types them `mentions` and uses the anchor
-  // text as the description. The author wrote neither, so there is nothing to judge.
-  if (edge.linkType === INLINE_MENTION_LINK_TYPE) return null;
   const source = graph.nodes.get(edge.from);
+  // The author wrote neither its type nor its description: nothing to judge.
+  if (isInlineLink(edge, source)) return null;
   const target = graph.nodes.get(edge.to);
   if (!source || !target) return null;
 
@@ -126,13 +127,15 @@ export function buildEdgeRequest(edge: SpandrelEdge, graph: JudgeGraph): Decisio
   if (!state) return null;
   const questions: Record<string, DecisionQuestion> = {};
   if (state.link.type) {
-    questions[EDGE_QUESTION_IDS.targetFitsType] = TARGET_FITS_TYPE;
     // When a frontmatter field states the same relationship (`owner: jane` on
     // an `owned-by` link to Jane), the author said it twice and code settles it.
-    // Asking anyway misreads bodies that use the same word in another sense.
-    const fields = recordFields(graph.nodes.get(edge.from)!);
+    // Asking anyway misreads links and bodies that use the same word in another
+    // sense: Jane owns the page about a company, not the company.
+    const source = graph.nodes.get(edge.from)!;
     const target = graph.nodes.get(edge.to)!;
-    if (!fields.some((f) => fieldConfirmsLink(f, edge.linkType!, target))) {
+    if (!recordFields(source, Infinity).some((f) => fieldConfirmsLink(f, edge.linkType!, target))) {
+      questions[EDGE_QUESTION_IDS.targetFitsType] = state.link.type_description ? TARGET_FITS_TYPE : TARGET_FITS_UNDEFINED_TYPE;
+      const fields = recordFields(source);
       questions[EDGE_QUESTION_IDS.relationContradicted] = RELATIONSHIP_CONTRADICTED;
       if (fields.length > 0) state.source.fields = Object.fromEntries(fields.map((f) => [f.key, f.value]));
     }
@@ -146,7 +149,7 @@ export function buildEdgeRequest(edge: SpandrelEdge, graph: JudgeGraph): Decisio
     questions[EDGE_QUESTION_IDS.specific] = DESCRIPTION_SPECIFIC;
     questions[EDGE_QUESTION_IDS.contradicts] = DESCRIPTION_CONTRADICTS_TARGET;
   }
-  return { state, questions };
+  return Object.keys(questions).length > 0 ? { state, questions } : null;
 }
 
 function reading(answers: Record<string, DecisionAnswer>, id: EdgeQuestionId): NoulReading {

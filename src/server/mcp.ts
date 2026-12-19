@@ -1,3 +1,4 @@
+import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -197,7 +198,7 @@ async function levelsFor(ctx: BoundContext, paths: string[]): Promise<Map<string
 }
 
 /** Inline `[text](/path)` body links compile to link edges with this type. */
-const MENTIONS = "mentions";
+const MENTIONS = INLINE_MENTION_LINK_TYPE;
 
 /**
  * Most incoming link entries `context` and `get_node` return inline. The

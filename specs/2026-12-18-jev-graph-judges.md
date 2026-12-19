@@ -98,7 +98,7 @@ A fact kept in frontmatter and again in the body drifts when only one is edited.
 
 **Frontmatter vs body (node request).** Each short value (`judge/fields.ts`: scalars and lists of scalars, at most 12; no links, URLs, emails, long text, or values that repeat the page's address) gets two questions that name the field: `field_contradicted_<i>` (the body gives a different current value) and `field_outdated_<i>` (the body describes a stage the field says is over, or the reverse). They are separate judgments: "lost" above "we are waiting for a reply" contradicts nothing outright. Either yes raises `[content_conflict.judged_frontmatter]`, one per page, naming the fields. Pages with fields send up to 8,000 characters of body instead of 1,500, because a fact past the cut cannot be checked.
 
-**Frontmatter on links (edge request).** The source's fields are sent with `relationship_contradicted`, so a link that disagrees with a field can be caught. When a field states the same relationship (it names the target, and its key matches the link type, as `owner` does `owned-by`), code treats the relationship as confirmed and does not ask. The match is on the words themselves, for any field and any link type. A field that names the target for another reason (`replaced`, `former_owner`) goes to Jev with the question.
+**Frontmatter on links (edge request).** The source's fields are sent with `relationship_contradicted`, so a link that disagrees with a field can be caught. When a field states the same relationship (it names the target, and its key matches the link type, as `owner` does `owned-by`), code treats the relationship as confirmed and asks neither validity question. The key must also run the same way: `owner` does not confirm `owns`, nor `replaced_by` `replaces`. The match is on the words themselves, for any field and any link type. A field that names the target for another reason (`replaced`, `former_owner`) goes to Jev with the question.
 
 **Cutoffs stay at the shared defaults.** Scores near 0.7 move a little between runs, so a finding there can come and go. Moving a cutoff to settle one case is fitting to that case.
 
@@ -127,6 +127,17 @@ Levels come from `AccessPolicy.resolveLevel` with each page's frontmatter, as on
 **Not covered.** `--semantic` on its own prints raw cosine `missing_link` candidates that no judge has read, and they do not follow this rule. The judged list replaces them whenever the `pairs` scope runs.
 
 **Who may read the findings.** Duplicate and conflict findings name both pages of a pair, which may sit on either side of a boundary. They carry paths and probabilities, never page text. Other judged findings name link targets and frontmatter fields. That is right for the CLI, which the graph's owner runs on files they can already open. A hosted caller must show judge output only to someone who may read the whole graph, and must not show findings page by page to a page's readers.
+
+**Dates.** A date is sent and shown as the day alone (`2026-05-01`), also when a store returns it as an ISO string.
+
+## Link types nobody defined
+
+A link can be about the page rather than its subject: `owned-by` from a page about a supplier to the person here who looks after it. Read as a sentence about the supplier, it looks like the wrong kind. Two changes:
+
+- **A field that confirms the link settles it** (see Frontmatter). This needs no model.
+- **A type without a description gets its own question** (`TARGET_FITS_UNDEFINED_TYPE`). Nothing says which sense the author meant, so not knowing the sense is no evidence of a mistake: one common sense that works is enough, also one about the page itself. A type with a description keeps the measured question below, word for word.
+
+**Not measured yet.** The second change could let some real mismatches through. Before relying on it, compare both wordings in one request per link, as below, on invented links: 48 like those in the next section and 12 where the link is about the page. That is 60 requests.
 
 ## Link types that read as nouns
 

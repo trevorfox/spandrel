@@ -77,7 +77,7 @@ Plain-English types whose meaning is self-evident — `owns`, `depends-on`, `rel
 
 Two opt-in knobs at the top of `_links/config.yaml`:
 
-- **`enforce: true`** — the closed-vocabulary mode. The compiler emits an `unknown_link_type` warning for any type used on an edge but absent from `types:`.
+- **`enforce: true`** — the closed-vocabulary mode. The compiler emits an `unknown_link_type` warning for any type used on an edge but absent from `types:`. `mentions`, which Spandrel gives to links in the text, is always allowed.
 - **`min_uses: N`** — reuse discipline. Emits an `underused_link_type` warning for any type that appears in the graph fewer than N times. The actual quality lever — vocabulary sprawl (using each type once) hurts retrieval more than vocabulary absence.
 
 Both default off. Knobs compose:

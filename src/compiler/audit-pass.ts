@@ -29,75 +29,13 @@ import type { GraphStore } from "../storage/graph-store.js";
 import type { ValidationWarning } from "./types.js";
 import type { WarningSubkind } from "./warning-types.js";
 import { auditNode } from "../audit/heuristics.js";
+import { isInlineLink } from "../links/inline.js";
 import type {
   EdgeAuditInput,
   Finding,
   NodeAuditInput,
 } from "../audit/types.js";
 
-/**
- * Headings that signal a navigational/TOC section. Body-inline links inside
- * one of these H2/H3 sections are TOC conventions — the anchor text is the
- * leaf slug for human navigation, the substantive description lives on the
- * corresponding frontmatter typed edge. Item #3 from SPANDREL-FEEDBACK.md.
- *
- * Case-insensitive prefix match — "## Contents", "### Members", "## Index of
- * pages", and "## Subcollections" all qualify.
- */
-const TOC_HEADING_RE = /^(contents|members|index|subcollection)\b/i;
-
-/**
- * Walk a node's body markdown and return the set of links that sit inside a
- * TOC-style H2/H3 section. The returned set uses a `${href}|${anchorText}`
- * key — the same shape the audit-pass uses to mark `EdgeAuditInput.fromTocSection`
- * when building the audit input. Used by item #3's heading-aware suppression.
- *
- * The walker is deliberately lightweight: it scans line by line tracking the
- * most recent H2/H3 heading, and treats every internal-path link (`[label](/path)`)
- * inside a matching section as TOC-sourced. Lines inside fenced code blocks
- * are skipped (matching the compiler's stripCodeFromMarkdown behavior).
- */
-function collectTocLinks(body: string): Set<string> {
-  const result = new Set<string>();
-  if (!body) return result;
-
-  const lines = body.split(/\r?\n/);
-  let inFence = false;
-  let inTocSection = false;
-  const linkRe = /\[([^\]]*)\]\(([^)]+)\)/g;
-
-  for (const line of lines) {
-    // Track fenced code blocks (``` or ~~~). Heading lines inside a fence
-    // shouldn't switch sections, and links inside a fence shouldn't count.
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-
-    // Detect H2 / H3 headings and update section state.
-    const headingMatch = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
-    if (headingMatch) {
-      const headingText = headingMatch[2];
-      inTocSection = TOC_HEADING_RE.test(headingText);
-      continue;
-    }
-
-    if (!inTocSection) continue;
-
-    // Inside a TOC section — record every internal-path link.
-    let m: RegExpExecArray | null;
-    linkRe.lastIndex = 0;
-    while ((m = linkRe.exec(line)) !== null) {
-      const anchorText = m[1] ?? "";
-      const href = m[2] ?? "";
-      if (!href.startsWith("/")) continue;
-      result.add(`${href}|${anchorText}`);
-    }
-  }
-
-  return result;
-}
 import {
   validateGraphSchema,
   validateMember,
@@ -210,43 +148,30 @@ export async function runAuditPass(
     inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1);
   }
 
-  // Pre-compute outgoing link edges per node — same O(n) idea. We need
-  // `linkType` and `description` to build `EdgeAuditInput`; only `link`
-  // edges qualify (hierarchy edges have no description).
-  const outgoingLinks = new Map<string, EdgeAuditInput[]>();
-  for (const edge of allEdges) {
-    if (edge.type !== "link") continue;
-    const list = outgoingLinks.get(edge.from) ?? [];
-    list.push({
-      to: edge.to,
-      type: edge.linkType ?? "",
-      description: edge.description ?? null,
-    });
-    outgoingLinks.set(edge.from, list);
-  }
-
-  // Per-node set of "described-typed targets" used by item #2's redundancy
-  // suppression: for every node, the set of target paths reached by a
-  // non-`mentions` typed edge whose description carries content. When a
-  // `mentions` edge from that same node duplicates one of those targets,
-  // it's redundant with the typed declaration and should not contribute to
-  // weak_edge_description findings.
-  const describedTypedTargets = new Map<string, Set<string>>();
-  for (const [from, links] of outgoingLinks) {
-    const targets = new Set<string>();
-    for (const link of links) {
-      if (link.type === "mentions") continue;
-      if (link.description === null) continue;
-      if (link.description.trim().length === 0) continue;
-      targets.add(link.to);
-    }
-    if (targets.size > 0) describedTypedTargets.set(from, targets);
-  }
-
   // Index nodes by path for parent/sibling lookup.
   const nodesByPath = new Map<string, (typeof allNodes)[number]>();
   for (const node of allNodes) {
     nodesByPath.set(node.path, node);
+  }
+
+  // Pre-compute outgoing link edges per node — same O(n) idea. We need
+  // `linkType` and `description` to build `EdgeAuditInput`; only `link`
+  // edges qualify (hierarchy edges have no description).
+  //
+  // Collection schemas see every link: one in the text can meet a declared
+  // requirement. The description rules see only links the author declared.
+  const outgoingLinks = new Map<string, EdgeAuditInput[]>();
+  const declaredLinks = new Map<string, EdgeAuditInput[]>();
+  const add = (map: typeof outgoingLinks, from: string, link: EdgeAuditInput) => {
+    const list = map.get(from);
+    if (list) list.push(link);
+    else map.set(from, [link]);
+  };
+  for (const edge of allEdges) {
+    if (edge.type !== "link") continue;
+    const link = { to: edge.to, type: edge.linkType ?? "", description: edge.description ?? null };
+    add(outgoingLinks, edge.from, link);
+    if (!isInlineLink(edge, nodesByPath.get(edge.from))) add(declaredLinks, edge.from, link);
   }
 
   const auditWarnings: ValidationWarning[] = [];
@@ -304,43 +229,12 @@ export async function runAuditPass(
     // but here we always have *something* to audit.
     const body: string = node.content;
 
-    // --- Edge filtering for items #2 and #3 ---------------------------
-    // Item #2 (mentions-edge redundancy): a `mentions` edge whose target
-    // already has a same-source typed edge with a non-empty description
-    // is a body-inline reference where the substantive description lives
-    // on the typed declaration. Drop the edge from audit input so it
-    // doesn't generate weak_edge_description findings.
-    //
-    // Item #3 (TOC heading-aware suppression): body-inline `mentions`
-    // edges whose href + anchor-text matches a link inside a TOC heading
-    // section (H2/H3 named "Contents" / "Members" / "Index" /
-    // "Subcollection") are navigational TOC links — the description is
-    // intentionally the leaf slug, not authoring negligence. We mark
-    // them `fromTocSection: true`, then filter them out before the
-    // detector ever sees them.
-    const tocLinks = collectTocLinks(body);
-    const sourceTypedTargets = describedTypedTargets.get(node.path);
-    const rawLinks = outgoingLinks.get(node.path) ?? [];
-    const filteredLinks: EdgeAuditInput[] = [];
-    for (const link of rawLinks) {
-      if (link.type === "mentions") {
-        if (sourceTypedTargets && sourceTypedTargets.has(link.to)) {
-          continue; // item #2 — redundant with described typed edge
-        }
-        const key = `${link.to}|${link.description ?? ""}`;
-        if (tocLinks.has(key)) {
-          continue; // item #3 — link sits inside a TOC heading section
-        }
-      }
-      filteredLinks.push(link);
-    }
-
     const input: NodeAuditInput = {
       name: node.name,
       description: node.description,
       childNames,
       avgChildDescriptionWords,
-      links: filteredLinks,
+      links: declaredLinks.get(node.path) ?? [],
       body,
       updated: node.updated,
       created: node.created,

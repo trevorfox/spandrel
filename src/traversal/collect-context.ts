@@ -14,6 +14,7 @@
  *   budget.
  */
 
+import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
 import type { GraphStore } from "../storage/graph-store.js";
 import type { SpandrelNode } from "../compiler/types.js";
 import type { AccessPolicy } from "../access/policy.js";
@@ -286,7 +287,7 @@ export async function collectContext(
       if (!accessLevelAtLeast(level, "description")) continue;
       // An inline body link and its anchor text come from the linking node's
       // body, so they are followed only where that body is readable.
-      if (n.linkType === "mentions") {
+      if (n.linkType === INLINE_MENTION_LINK_TYPE) {
         const bodyHolder = n.relation === "incoming" ? n.path : sourcePath;
         if (!(await canReadLevel(bodyHolder, "content"))) continue;
       }
@@ -709,7 +710,7 @@ async function collectEdges(
   const candidates = (await store.getEdges({ type: "link" })).filter((e) => {
     // A prose mention is a link in its source's body. Between packed nodes the
     // body is already in the pack, so listing it again only spends context.
-    if (e.linkType === "mentions") return false;
+    if (e.linkType === INLINE_MENTION_LINK_TYPE) return false;
     if (packed.has(e.from) && packed.has(e.to)) return true;
     return !!e.linkType && rankOf(e) !== Infinity;
   });

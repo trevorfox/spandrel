@@ -126,6 +126,13 @@ describe("edge judge — request shape (one request per edge)", () => {
     expect(text).not.toMatch(/link type names|link points to/);
   });
 
+  it("accepts any common sense of a type nobody defined, and holds a defined one to its definition", () => {
+    const ask = (types?: []) => JSON.stringify(buildEdgeRequest(typedOnly, types ? graph([typedOnly], types) : graph([typedOnly]))!.questions[Q.targetFitsType]);
+    expect(ask([])).toMatch(/no definition.*one common sense.*about the page itself/);
+    expect(ask([])).toContain("as the subject");
+    expect(ask()).not.toMatch(/no definition|common sense/);
+  });
+
   it("omits type_description when the link type is not declared", () => {
     const req = buildEdgeRequest(typedOnly, graph([typedOnly], []))!;
     expect((req.state as EdgeState).link).toEqual({ type: "owned-by" });

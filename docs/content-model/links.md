@@ -33,7 +33,7 @@ See [authorship](/patterns/authorship) for the broader discipline that covers na
 
 ## Inline markdown links
 
-`[label](/internal/path)` in node content also produces link edges, tagged `linkType: "mentions"`. The label becomes the edge's description. Use frontmatter when the relationship has a name that matters; use inline links for incidental prose references.
+`[label](/internal/path)` in node content also produces link edges, tagged `linkType: "mentions"`. The label becomes the edge's description. Use frontmatter when the relationship has a name that matters; use inline links for incidental prose references. The audit does not judge the description of an inline link, since you did not write one.
 
 ## Link type descriptions
 
