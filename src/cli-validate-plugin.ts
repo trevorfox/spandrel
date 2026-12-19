@@ -384,7 +384,7 @@ function checkSkills(pluginRoot: string): Issue[] {
     const raw = fs.readFileSync(skillAbs, "utf-8");
     let fm: Record<string, unknown>;
     try {
-      fm = matter(raw).data as Record<string, unknown>;
+      fm = matter(raw, {}).data as Record<string, unknown>;
     } catch (err) {
       issues.push({
         severity: "error",
