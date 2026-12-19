@@ -34,6 +34,8 @@ Cheap, pure detection functions. Three principles:
 | `detectDifferentialStaleness` | Node updated long before median neighbor | > 365 days gap |
 | `detectHighFanInLowFreshness` | Heavily-referenced node hasn't been touched | in-degree ≥ 5, age > 365 days |
 
+Edge-level detectors, like the edge judge, see only links an author declared. The compiler sets the type and description of a link in a page's text, so a finding about them would fault the author for something they did not write. `src/links/inline.ts` tells the two apart by looking the link up in the page's frontmatter.
+
 Edge-level detectors all emit the same `weak_edge_description` finding kind; the specific failure mode (`missing`, `tautologous`, `thin`) lives in `detail.subkind` and is reflected in the finding message. One kind covers all three to keep the warning vocabulary small.
 
 The three staleness detectors share a single `Finding.kind = "staleness"` with `detail.subkind` distinguishing `absolute` / `differential` / `high_fanin` (G2 pattern). Freshness inputs (`updated`, `inDegree`, `neighborUpdates`, `now`) are optional on `NodeAuditInput`; detectors silently skip when their required inputs are absent.
@@ -101,7 +103,7 @@ Invariant — **one request per object**: every judgment about one edge, node or
 
 Judged missing links form a ranked worklist rather than a set: one per pair, ordered by relevance (`ValidationWarning.score`) and capped per source page. Relevance decides; whether a reader *needs* the target does not, because consumers choose which edges to walk from the edge description.
 
-Frontmatter values take part as facts: the node judge compares each short value with the body, and the edge judge reads the source's values when asking whether a relationship is ruled out. When a field states the same relationship (it names the link's target and its key matches the link type), code treats the relationship as confirmed and does not ask.
+Frontmatter values take part as facts: the node judge compares each short value with the body, and the edge judge reads the source's values when asking whether a relationship is ruled out. When a field states the same relationship (it names the link's target, and its key matches the link type and runs the same way), code treats the relationship as confirmed and asks neither validity question.
 
 **Access boundaries.** The pair judge never suggests a link from A to B when an audience that can read A (`description` or higher) cannot see that B exists (`exists` or higher). `judge/access.ts` evaluates this with `AccessPolicy`, not a matcher of its own, and takes the config as an optional input (`JudgeGraph.access`), so a host that keeps its graph in a database applies the same rule. An unusable config blocks every suggestion and fails the run, because treating it as "no config" would turn the rule off silently. Duplicate and conflict checks ignore the boundary, so judge output is for someone who may read the whole graph.
 

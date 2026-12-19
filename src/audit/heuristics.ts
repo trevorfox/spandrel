@@ -12,6 +12,7 @@
  * the cases in the 2026-05-10 sweep.
  */
 
+import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
 import type { EdgeAuditInput, Finding, NodeAuditInput } from "./types.js";
 
 const VAGUE_WORDS = [
@@ -401,7 +402,7 @@ export function detectTautologousEdgeDescription(
 export function detectThinEdgeDescription(
   link: EdgeAuditInput,
 ): Finding | null {
-  if (link.type === "mentions") return null;
+  if (link.type === INLINE_MENTION_LINK_TYPE) return null;
   if (link.description === null) return null;
   const trimmed = link.description.trim();
   if (trimmed.length === 0) return null;

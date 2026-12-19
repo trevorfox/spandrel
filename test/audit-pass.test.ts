@@ -336,43 +336,6 @@ describe("runAuditPass", () => {
     expect(edgeFindings).toEqual([]);
   });
 
-  it("still fires weak_edge_description.missing on mentions edges that don't duplicate a described typed edge (item #2 isn't over-suppressing)", async () => {
-    const source = makeNode({
-      path: "/scenarios/a",
-      name: "A",
-      description: "A scenario whose body mentions a topic with no typed declaration",
-      content: "We touched on [analytics](/topics/analytics) briefly.",
-    });
-    const target = makeNode({
-      path: "/topics/analytics",
-      name: "Analytics",
-      description: "Analytics — what teams want when they want better dashboards",
-    });
-    const edges: SpandrelEdge[] = [
-      // ONLY the mentions edge, with no description. No same-target typed
-      // edge — so suppression doesn't apply.
-      {
-        from: source.path,
-        to: target.path,
-        type: "link",
-        linkType: "mentions",
-        description: undefined,
-      },
-    ];
-    const store = await storeWithNodes([source, target], edges);
-
-    await runAuditPass(store);
-
-    const warnings = await store.getWarnings();
-    const missing = warnings.find(
-      (w) =>
-        w.path === source.path &&
-        w.type === "weak_edge_description" &&
-        w.message.includes("[weak_edge_description.missing]"),
-    );
-    expect(missing).toBeDefined();
-  });
-
   // ---------------------------------------------------------------------------
   // Item #3 — TOC heading-aware body-link suppression
   // ---------------------------------------------------------------------------
@@ -428,7 +391,7 @@ describe("runAuditPass", () => {
     expect(tocFindings).toEqual([]);
   });
 
-  it("still fires weak_edge_description on body links outside a TOC heading section (item #3 isn't over-suppressing)", async () => {
+  it("suppresses weak_edge_description on body links outside a TOC heading section too", async () => {
     const parent = makeNode({
       path: "/product/capabilities",
       name: "Capabilities",
@@ -455,14 +418,12 @@ describe("runAuditPass", () => {
     await runAuditPass(store);
 
     const warnings = await store.getWarnings();
-    // The mentions edge sits in prose (not under a TOC heading), so
-    // weak_edge_description.tautologous still fires — the description
-    // equals the target stem.
+    // The author wrote neither the type nor the description of this link.
     const proseFindings = warnings.filter(
       (w) =>
         w.path === parent.path && w.type === "weak_edge_description",
     );
-    expect(proseFindings.length).toBeGreaterThan(0);
+    expect(proseFindings).toEqual([]);
   });
 
   // ---------------------------------------------------------------------------

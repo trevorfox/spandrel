@@ -4,6 +4,13 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **Links in a page's text are no longer judged as if their author had described them.** For a link such as `[Billing](/services/billing)`, Spandrel sets the type (`mentions`) and uses the words of the link as its description. `weak_edge_description` then said that the description only repeats the page it links to, or is missing. On many graphs that was a large part of all findings; on Spandrel's own docs it was all 143 findings of this type. `unknown_link_type` and `underused_link_type` no longer report `mentions` either. A broken link in the text is still reported, and links declared in frontmatter are still judged, also with type `mentions`. `audit --judge` now checks those too.
+- **`audit --judge` no longer calls a link the wrong kind when a field on the page confirms it.** Example: a page about a supplier has `owner: jane` and an `owned-by` link to Jane, who looks after the page. The model could read that as "Jane owns the supplier". Such a link now gets no question about its kind.
+- **A field only confirms a link that runs the same way.** `owner: jane` no longer confirms an `owns` link, nor `replaced_by` a `replaces` link, so a link that points the wrong way is checked. A confirming field now also counts when the page has more than 12 fields.
+- **Dates in "Frontmatter says ..." read as plain dates**, such as `2026-05-01`, also from a store that keeps frontmatter as JSON. The model is sent the same short form.
+
 ## [0.17.0] — 2026-12-19
 
 Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Messages, existing fields, JSON order, exit codes and thresholds are unchanged.

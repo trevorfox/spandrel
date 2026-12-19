@@ -32,6 +32,7 @@
  *   `/teamsX/`. The match is on segment boundaries, not character prefix.
  */
 
+import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import * as addFormatsModule from "ajv-formats";
 import type { ErrorObject } from "ajv";
@@ -369,7 +370,7 @@ export function validateMember(
       // declares it (with `target:` or `required:`), the declaration
       // takes over. See WS-C1 spec § enforce.
       for (const link of member.links) {
-        if (link.type === "mentions" && !declaredTypes.has("mentions")) {
+        if (link.type === INLINE_MENTION_LINK_TYPE && !declaredTypes.has(INLINE_MENTION_LINK_TYPE)) {
           continue;
         }
         if (!declaredTypes.has(link.type)) {

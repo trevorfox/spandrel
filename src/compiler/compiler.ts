@@ -11,6 +11,7 @@ import type {
 import type { GraphStore } from "../storage/graph-store.js";
 import { InMemoryGraphStore } from "../storage/in-memory-graph-store.js";
 import { matchCompanionFile, isCompanionFile } from "./companion-files.js";
+import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
 import { loadLinksConfig } from "../links/config.js";
 import type { LinkRegistry } from "../links/types.js";
 
@@ -642,7 +643,7 @@ function extractEdges(node: SpandrelNode, edges: SpandrelEdge[]): void {
         from: node.path,
         to: href,
         type: "link",
-        linkType: "mentions",
+        linkType: INLINE_MENTION_LINK_TYPE,
         description: match[1] || undefined,
       });
     }
@@ -683,6 +684,7 @@ function emitUnknownLinkTypeWarnings(
   const seen = new Set<string>();
   for (const edge of edges) {
     if (edge.type !== "link" || !edge.linkType) continue;
+    if (edge.linkType === INLINE_MENTION_LINK_TYPE) continue; // Spandrel's own type
     if (registry.types.has(edge.linkType)) continue;
     const key = `${edge.from} ${edge.linkType}`;
     if (seen.has(key)) continue;
@@ -713,6 +715,7 @@ function emitUnderusedLinkTypeWarnings(
   const counts = new Map<string, { count: number; samplePath: string }>();
   for (const edge of edges) {
     if (edge.type !== "link" || !edge.linkType) continue;
+    if (edge.linkType === INLINE_MENTION_LINK_TYPE) continue; // Spandrel's own type
     const cur = counts.get(edge.linkType);
     if (cur) {
       cur.count++;

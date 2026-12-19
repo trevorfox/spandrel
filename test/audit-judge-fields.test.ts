@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SpandrelEdge, SpandrelNode } from "../src/compiler/types.js";
 import type { DecisionResponse } from "../src/traversal/decision-provider.js";
-import { buildEdgeRequest, type EdgeState } from "../src/audit/judge/edges.js";
+import { buildEdgeRequest, edgeJudge, type EdgeState } from "../src/audit/judge/edges.js";
 import { fieldConfirmsLink, fieldNamesNode, MAX_RECORD_FIELDS, recordFields } from "../src/audit/judge/fields.js";
 import { buildNodeRequest, interpretNode } from "../src/audit/judge/nodes.js";
 import { EDGE_QUESTION_IDS as EQ } from "../src/audit/judge/questions/edge.js";
@@ -9,7 +9,9 @@ import {
   NODE_FIELD_CONTRADICTED_PREFIX as CON,
   NODE_FIELD_OUTDATED_PREFIX as OUT,
 } from "../src/audit/judge/questions/node.js";
+import { planJudges, runJudges } from "../src/audit/judge/index.js";
 import type { JudgeGraph } from "../src/audit/judge/types.js";
+import { describeFinding } from "../src/audit/levels.js";
 
 function node(path: string, name: string, frontmatter: Record<string, unknown> = {}, content = ""): SpandrelNode {
   return {
@@ -49,6 +51,25 @@ describe("recordFields", () => {
     ]);
   });
 
+  it.each<[string, unknown]>([
+    ["a date", new Date("2026-05-01T00:00:00Z")],
+    ["a date with a time", new Date("2026-05-01T14:30:00Z")],
+    ["a date that went through JSON", JSON.parse(JSON.stringify(new Date("2026-05-01T00:00:00Z")))],
+    ["a time without fractions", "2026-05-01T14:30:00Z"],
+    ["a time zone: the day as written", "2026-05-01T00:30:00+02:00"],
+    ["a date that is already short", "2026-05-01"],
+  ])("gives the plain date for %s", (_, due) => {
+    expect(recordFields(node("/x", "X", { due }))).toEqual([{ key: "due", value: "2026-05-01" }]);
+  });
+
+  it("shortens dates in a list, and leaves other text alone", () => {
+    const iso = "2026-05-01T00:00:00.000Z";
+    const value = (v: unknown) => recordFields(node("/x", "X", { v }))[0].value;
+    expect(value([iso, "2026-06-01T00:00:00.000Z"])).toBe("2026-05-01, 2026-06-01");
+    expect(value(`moved from ${iso}`)).toBe(`moved from ${iso}`);
+    expect(value("2026-99-99T00:00:00Z")).toBe("2026-99-99T00:00:00Z");
+  });
+
   it("caps the number of fields", () => {
     const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`f${i}`, i]));
     expect(recordFields(node("/x", "X", many))).toHaveLength(MAX_RECORD_FIELDS);
@@ -74,6 +95,18 @@ describe("fieldConfirmsLink", () => {
   it.each([["former_owner", "owned-by"], ["replaced", "depends-on"], ["reviewer", "owned-by"], ["owner", "previously-owned-by"], ["project", "product"]])(
     "%s does not confirm %s",
     (key, type) => expect(says(key, type)).toBe(false),
+  );
+  // The same words the other way round say the opposite.
+  it.each([
+    ["owner", "owns"], ["owner", "owner-of"], ["replaced_by", "replaces"], ["blocks", "blocked-by"],
+    ["covers", "covered-by"], ["parent", "parent-of"], ["reports", "reports-to"], ["dependents", "depends-on"],
+  ])("%s does not confirm %s, nor the reverse", (a, b) => {
+    expect(says(a, b)).toBe(false);
+    expect(says(b, a)).toBe(false);
+  });
+  it.each([["owners", "owner"], ["part_of", "part-of"], ["is_owned_by", "owned-by"], ["replaced_by", "replaced-by"], ["has_owner", "owned-by"]])(
+    "%s confirms %s",
+    (key, type) => expect(says(key, type)).toBe(true),
   );
   it("needs the field to name the target", () => {
     expect(says("owner", "owned-by", "Sam Poe")).toBe(false);
@@ -129,6 +162,20 @@ describe("node judge: frontmatter vs body", () => {
     expect(excerpt({})).not.toContain("Deal state: open.");
   });
 
+  it("shows people the same plain date the model is sent", () => {
+    for (const ends of [new Date("2026-05-01T00:00:00Z"), "2026-05-01T00:00:00.000Z"]) {
+      const lease = node("/leases/mill", "Mill lease", { ends }, "The lease now runs to 2027.");
+      const g = graphOf([lease]);
+      const req = buildNodeRequest(lease, g)!;
+      expect(req.questions[CON + 0].instructions).toContain('`ends` as "2026-05-01".');
+      expect(JSON.stringify(req)).not.toContain("T00:00");
+      const [w] = interpretNode(lease, { answers: { [CON + 0]: { type: "noul", probability: 0.9 } }, latencyMs: 0 }, g);
+      expect(w.message).toContain('Frontmatter says ends: "2026-05-01",');
+      expect(w.data?.fields).toEqual([{ name: "ends", value: "2026-05-01" }]);
+      expect(describeFinding(w).detail).toContain('ends: "2026-05-01"');
+    }
+  });
+
   it("stays quiet on no and unsettled", () => {
     expect(conflicts({})).toEqual([]);
     expect(conflicts({ [CON + 0]: 0.1, [OUT + 0]: 0.1, [CON + 1]: 0.1, [OUT + 1]: 0.1 })).toEqual([]);
@@ -138,12 +185,46 @@ describe("node judge: frontmatter vs body", () => {
 describe("edge judge: source frontmatter", () => {
   const edge: SpandrelEdge = { from: "/tools/checker", to: jane.path, type: "link", linkType: "owned-by" };
   const request = (frontmatter: Record<string, unknown>) =>
-    buildEdgeRequest(edge, graphOf([node("/tools/checker", "Checker", frontmatter), jane], [edge]))!;
+    edgeJudge.buildRequest(edge, graphOf([node("/tools/checker", "Checker", frontmatter), jane], [edge]))!;
 
-  it("does not ask whether the relationship is contradicted when a field states it", () => {
-    const req = request({ owner: "jane", status: "active" });
-    expect(Object.keys(req.questions)).toEqual([EQ.targetFitsType]);
+  it("asks nothing about the relationship when a field states it", () => {
+    expect(request({ owner: "jane", status: "active" })).toBeNull();
+    const described = { ...edge, description: "Jane answers questions about the checker" };
+    const req = buildEdgeRequest(described, graphOf([node("/tools/checker", "Checker", { owner: "jane" }), jane]))!;
+    expect(Object.keys(req.questions).sort()).toEqual([EQ.contradicts, EQ.saysWhy, EQ.specific].sort());
     expect((req.state as EdgeState).source.fields).toBeUndefined();
+  });
+
+  it("finds the confirming field wherever it is on the page", () => {
+    const many = Object.fromEntries(Array.from({ length: MAX_RECORD_FIELDS }, (_, i) => [`f${i}`, i]));
+    expect(request({ ...many, owner: "jane" })).toBeNull();
+  });
+
+  it("still asks when a field says the opposite relationship", () => {
+    const owns = { ...edge, linkType: "owns" };
+    const req = buildEdgeRequest(owns, graphOf([node("/tools/checker", "Checker", { owner: "jane" }), jane]))!;
+    expect(Object.keys(req.questions)).toEqual([EQ.targetFitsType, EQ.relationContradicted]);
+  });
+
+  it("does not call a link to the person who looks after a record the wrong kind", async () => {
+    // A page about an outside company. A model that reads the link as "Jane
+    // owns the company" says no to every question about the link's kind.
+    const g = (frontmatter: Record<string, unknown>) =>
+      graphOf([node("/suppliers/mill", "North Mill", frontmatter, "A flour mill in the next valley."), jane], [{ ...edge, from: "/suppliers/mill" }]);
+    const run = async (graph: JudgeGraph) => {
+      const plan = planJudges(graph, ["edges"]);
+      const provider = {
+        decide: async (req: { questions: object }) => ({
+          answers: Object.fromEntries(Object.keys(req.questions).map((id) => [id, { type: "noul" as const, probability: 0.1 }])),
+          latencyMs: 0,
+        }),
+      };
+      const result = await runJudges(graph, plan, { provider: provider as never });
+      expect(result.requests).toBe(plan.requests.edges);
+      return { requests: result.requests, found: result.warnings.map((w) => w.subkind) };
+    };
+    expect(await run(g({ owner: "jane" }))).toEqual({ requests: 0, found: [] });
+    expect(await run(g({ status: "active" }))).toEqual({ requests: 1, found: ["judged_wrong_kind"] });
   });
 
   it("still asks when a field names the target but says something else", () => {

@@ -60,6 +60,9 @@ export interface EdgeAuditInput {
    * substantive description lives on the corresponding frontmatter
    * typed edge. Detectors should suppress findings on these.
    *
+   * @deprecated Nothing reads this: the audit pass leaves out every link
+   * from a page's text.
+   *
    * Optional — callers that don't track heading provenance leave it
    * undefined, and detectors treat the edge as a normal prose mention.
    */

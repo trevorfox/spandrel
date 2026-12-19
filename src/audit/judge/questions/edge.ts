@@ -36,9 +36,9 @@ export const EDGE_THRESHOLDS: Record<EdgeQuestionId, { yes: number; no: number }
 };
 
 /**
- * Asked whenever the edge has a link type. Asks for the link to be read as a
- * sentence because many types read as a noun too (`tests`, `guides`, `plans`):
- * asked what the type "names" or "points to", the model expected a page of
+ * Asked when the edge has a link type and no field states the relationship.
+ * Asks for the link to be read as a sentence because many types read as a
+ * noun too (`tests`, `guides`, `plans`): asked what the type "names" or "points to", the model expected a page of
  * tests, and called the thing being tested the wrong kind.
  */
 export const TARGET_FITS_TYPE: DecisionQuestion = {
@@ -53,7 +53,7 @@ export const TARGET_FITS_TYPE: DecisionQuestion = {
 };
 
 /**
- * Asked whenever the edge has a link type. Phrased as a contradiction so a
+ * Asked with the question above. Phrased as a contradiction so a
  * pair whose text simply doesn't mention the relationship is not flagged:
  * most true links are not restated in either body.
  */
