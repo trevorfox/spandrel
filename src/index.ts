@@ -54,7 +54,8 @@ export { InMemoryGraphStore } from "./storage/in-memory-graph-store.js";
 
 // Access policy
 export { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
-export { loadAccessConfig } from "./access/config.js";
+export { loadAccessConfig, readAccessConfig } from "./access/config.js";
+export type { AccessConfigRead } from "./access/config.js";
 export { shapeFrontmatter } from "./access/frontmatter.js";
 export { shapeWarnings } from "./access/warnings.js";
 export type {

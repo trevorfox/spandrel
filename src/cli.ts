@@ -10,9 +10,10 @@ import { buildManifest } from "./compiler/manifest.js";
 import { createMcpServer } from "./server/mcp.js";
 import { parseMcpArgs, resolveMcpDecisionProvider } from "./cli-mcp.js";
 import { watchTree } from "./compiler/watcher.js";
-import { loadAccessConfig } from "./access/config.js";
+import { ACCESS_CONFIG_FILE, requireAccessConfig, unusedRules } from "./access/config.js";
 import { AccessPolicy } from "./access/policy.js";
-import type { Actor } from "./access/types.js";
+import type { AccessConfig, Actor } from "./access/types.js";
+import type { SpandrelNode } from "./compiler/types.js";
 import { createRestRouter } from "./rest/router.js";
 import { createNodeAdapter } from "./rest/node-adapter.js";
 import {
@@ -65,7 +66,10 @@ if (command === "--version" || command === "-v" || command === "version") {
 } else if (command === "init-mcp") {
   initMcp(parsePositional(args));
 } else if (command === "publish") {
-  publishCmd(args.slice(1));
+  publishCmd(args.slice(1)).catch((err: unknown) => {
+    console.error(`[spandrel] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
 } else if (command === "mv") {
   mvCmd(args.slice(1));
 } else if (command === "rm") {
@@ -132,7 +136,30 @@ async function publishCmd(argv: string[]) {
   await publish(path.resolve(rootDir), opts);
 }
 
+/**
+ * The access config for a command that serves the graph. With one that cannot
+ * be used, the command does not start: serving without rules would show every
+ * page, and serving nothing would look like an empty graph.
+ */
+function accessFor(rootDir: string): (pages: SpandrelNode[]) => AccessConfig | null {
+  let access: ReturnType<typeof requireAccessConfig>;
+  try {
+    access = requireAccessConfig(rootDir);
+  } catch (err) {
+    console.error(`[spandrel] ${(err as Error).message}`);
+    process.exit(1);
+  }
+  return (pages) => {
+    const { config, warnings } = access;
+    if (config) {
+      for (const w of [...warnings, ...unusedRules(config, pages)]) console.error(`[spandrel] ${ACCESS_CONFIG_FILE}: ${w}`);
+    }
+    return config;
+  };
+}
+
 async function dev(rootDir: string, host: string) {
+  const access = accessFor(rootDir);
   console.log(`[spandrel] Compiling ${rootDir}...`);
   const store = await compile(rootDir);
   await addGitMetadata(store, rootDir);
@@ -154,7 +181,7 @@ async function dev(rootDir: string, host: string) {
     }
   }
 
-  const accessConfig = loadAccessConfig(rootDir);
+  const accessConfig = access(await store.getAllNodes());
   if (accessConfig) {
     console.log(
       `[spandrel] Access config loaded (${Object.keys(accessConfig.roles).length} roles, ${Object.keys(accessConfig.policies).length} policies)`
@@ -436,6 +463,7 @@ async function serveStatic(urlPath: string, bundleDir: string, res: ServerRespon
 
 async function mcp(argv: string[]) {
   const { rootDir, jev, jevModel } = parseMcpArgs(argv);
+  const access = accessFor(rootDir);
   console.error(`[spandrel] Compiling ${rootDir}...`);
   const store = await compile(rootDir);
   console.error(
@@ -448,7 +476,7 @@ async function mcp(argv: string[]) {
   // collection-schema validator can discriminate directory-form from
   // leaf-form members.
   await runAuditPass(store, undefined, rootDir);
-  const accessConfig = loadAccessConfig(rootDir);
+  const accessConfig = access(await store.getAllNodes());
   if (accessConfig) {
     console.error(`[spandrel] Access config loaded (${Object.keys(accessConfig.roles).length} roles)`);
   }

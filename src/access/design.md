@@ -6,8 +6,9 @@ Reference implementation of the [Access Policy](../../docs/architecture/access-p
 
 - `policy.ts` — `AccessPolicy` class. Implements the four contract methods: `resolveLevel`, `canWrite`, `shapeNode`, `shapeEdge`, `seesEverything` and `resolveUnknownPage`. Stateless after construction.
 - `types.ts` — `Actor`, `AccessLevel`, `AccessConfig`, `Policy`, `ShapedNode`, `ShapedEdge`. The Actor is three-tier (anonymous / identified / authenticated), per the access-policy spec.
-- `config.ts` — `loadAccessConfig(rootDir)` reads `_access/config.yaml` from a knowledge-repo root.
-  `readAccessConfig(rootDir)` tells a missing file from a broken one, for callers where treating broken as open would be unsafe (`spandrel audit --judge`). `policyAudiences(config)` in `policy.ts` lists one actor per audience, for checks that must hold for every reader.
+- `config.ts` — `readAccessConfig(rootDir)` reads `_access/config.yaml` and tells a missing file from one that cannot be used. `requireAccessConfig` is the same for commands, and throws. `loadAccessConfig` is the older function that returns null for both; nothing in this package uses it.
+- `check.ts` — what is wrong with a config, in plain words. See [Mistakes in the config](#mistakes-in-the-config).
+  `policyAudiences(config)` in `policy.ts` lists one actor per audience, for checks that must hold for every reader.
 - `warnings.ts` — `shapeWarnings`: the warnings an actor may see. Every surface that sends warnings to a reader uses it. See below.
 - `frontmatter.ts` — `shapeFrontmatter`: a page's frontmatter without what names hidden pages. `shapeAuthor`: the same for the `author` a surface sends on its own. See below.
 - `conformance.ts` — `runAccessPolicyConformance(factory)` runs the four invariants against any AccessPolicy implementation. The default factory uses this package's class.
@@ -38,7 +39,7 @@ The `dev` server's raw `/graph.json` is the author's own view and is not filtere
 
 ## Where the config lives
 
-A knowledge repo opts into access control by adding `_access/config.yaml` at its root. The compiler skips `_` directories, so the file is invisible to the graph but visible to the policy at query time. When the file is missing or malformed, `loadAccessConfig` returns null and the policy operates in **smart-default mode**:
+A knowledge repo opts into access control by adding `_access/config.yaml` at its root. The compiler skips `_` directories, so the file is invisible to the graph but visible to the policy at query time. When there is no file, the policy gets null and operates in **smart-default mode**:
 
 - All reads return at level `traverse` (open).
 - All writes return false (closed).
@@ -74,6 +75,17 @@ policies:
     access_level: content
     operations: [read]
 ```
+
+Values are compared as text on both sides, so `staff: [true]` matches a page with `staff: true`.
+
+## Mistakes in the config
+
+A file that exists but cannot be used never counts as no file. `publish`, `dev` and `mcp` stop and say what is wrong.
+
+- **An error is a mistake that could show more than was meant**: no usable `roles` or `policies`, a misspelled `deny`, `where`, `members` or `default`, a `deny` that hides nothing because of how it is written, or a file with the wrong name. All errors are reported at once.
+- **A warning is a mistake that shows less**, or a rule that does nothing: an unknown level, a role without a policy, a path or a `deny` that matches no page. The last one can also be a rule for pages yet to come, so it cannot be an error.
+- **What works as written gets neither**, also where the types ask for more: a role with nothing after its name, no `operations`, `operations: read`.
+- **`dev` and `mcp` refuse to start** rather than start closed. Closed is as safe, but an empty graph sends the author looking in the wrong place, while the error names the key to fix. They read the config once, at the start, so a mistake made later changes nothing until the next start. A host that reads it again should keep the last good one and say so.
 
 ## Identification mechanism
 

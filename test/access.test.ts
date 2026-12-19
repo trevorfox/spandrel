@@ -339,7 +339,7 @@ describe("readAccessConfig — tells a missing config from a broken one", () => 
     expect(readAccessConfig(root).config?.policies.public.access_level).toBe("content");
   });
 
-  it.each([["empty", ""], ["a string", "hello\n"], ["bad YAML", "roles: [\n"], ["bad level", "roles: {}\npolicies:\n  public: { paths: ['/**'], access_level: all }\n"]])(
+  it.each([["empty", ""], ["a string", "hello\n"], ["bad YAML", "roles: [\n"], ["no policies", "roles: {}\n"]])(
     "%s → a problem",
     (_label, text) => {
       save(text);

@@ -104,7 +104,8 @@ import type { GraphStore, EdgeFilter } from "spandrel";
 import {
   AccessPolicy,
   accessLevelAtLeast,
-  loadAccessConfig,
+  readAccessConfig, //   the config, or what is wrong with it
+  loadAccessConfig, //   null for no file AND for an unusable one; see below
   shapeWarnings, //      the warnings a reader may see
   shapeFrontmatter, //   a page's frontmatter for a reader
 } from "spandrel";
@@ -113,6 +114,7 @@ import type {
   Actor,
   AccessLevel,
   AccessConfig,
+  AccessConfigRead,
   Policy,
   RoleConfig,
   DenyRule,
@@ -120,6 +122,17 @@ import type {
   ShapedEdge,
 } from "spandrel";
 ```
+
+`AccessPolicy` takes null as "no rules: everyone may read everything". `loadAccessConfig` returns null when there is no `_access/config.yaml`, but also when there is one without usable `roles` and `policies`, so a spelling mistake would open the whole graph. Use `readAccessConfig` and stop on a `problem`:
+
+```ts
+const { config, problem, warnings = [] } = readAccessConfig(rootDir);
+if (problem) throw new Error(`_access/config.yaml cannot be used: ${problem}`);
+for (const w of warnings) console.warn(w); // rules that show less than was meant
+const policy = new AccessPolicy(config); // null only if there is no file
+```
+
+If your program reads the config again while it runs, keep the last good one when there is a `problem`, and say so.
 
 `shapeWarnings({ store, policy, actor }, warnings)` returns the warnings this reader may see, unchanged and in order. Call it wherever your product shows warnings to someone, before counting, ranking or merging them:
 

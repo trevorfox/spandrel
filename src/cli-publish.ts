@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "./compiler/compiler.js";
 import { emitGraph } from "./compiler/emit-graph.js";
-import { loadAccessConfig } from "./access/config.js";
+import { ACCESS_CONFIG_FILE, requireAccessConfig, unusedRules } from "./access/config.js";
 import { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
 import type { AccessLevel, Actor } from "./access/types.js";
 import { shapeAuthor, shapeFrontmatter } from "./access/frontmatter.js";
@@ -89,6 +89,7 @@ export function injectNoindex(html: string): string {
  * Filter a compiled store down to what an anonymous public actor can see.
  *
  * - When no `_access/config.yaml` exists, nothing is stripped (open access).
+ * - When it exists and cannot be used, this throws.
  * - When a config exists, every node is checked at `exists` level; nodes the
  *   public actor cannot see are removed from the wire output, along with any
  *   edges touching them. Visible nodes are field-filtered to the actor's
@@ -101,7 +102,7 @@ export async function stripPrivateNodes(
   source: GraphStore,
   rootDir: string
 ): Promise<GraphStore> {
-  const config = loadAccessConfig(rootDir);
+  const { config } = requireAccessConfig(rootDir);
   if (!config) return source;
 
   const policy = new AccessPolicy(config);
@@ -305,12 +306,28 @@ export async function publish(
   const absRoot = path.resolve(rootDir);
   const absOut = path.resolve(options.out);
 
+  // Before anything is written: a config that cannot be used must not pass for
+  // no config, and an earlier bundle stays as it is.
+  let access: ReturnType<typeof requireAccessConfig> | null = null;
+  if (options.stripPrivate) {
+    try {
+      access = requireAccessConfig(absRoot);
+    } catch (err) {
+      throw new Error(`${(err as Error).message} Nothing was published.`);
+    }
+  }
+
   console.log(`[spandrel] Compiling ${absRoot}...`);
   const rawStore = await compile(absRoot);
   const warnings = await rawStore.getWarnings();
   console.log(
     `[spandrel] Compiled: ${rawStore.nodeCount} nodes, ${rawStore.edgeCount} edges, ${warnings.length} warnings`
   );
+
+  if (access?.config) {
+    const rules = [...access.warnings, ...unusedRules(access.config, await rawStore.getAllNodes())];
+    for (const w of rules) console.warn(`[spandrel] ${ACCESS_CONFIG_FILE}: ${w}`);
+  }
 
   const store = options.stripPrivate
     ? await stripPrivateNodes(rawStore, absRoot)
