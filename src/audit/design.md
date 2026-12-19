@@ -66,6 +66,20 @@ Defaults (`DEFAULT_WEIGHTS`):
 
 `buildPriorityQueue` is pure — no I/O, no `new Date()`. The CLI (`cli-audit.ts`) joins the store-side metadata (in-degree via the same `link`-edge sweep `audit-pass.ts` uses; `updated` from `addGitMetadata`-augmented nodes) and passes it in. Non-audit `ValidationWarning`s (e.g. `broken_link`) are filtered out before ranking — only the six audit-pass warning types feed the queue.
 
+## Levels
+
+`levels.ts` says how much each finding matters. `buildPriorityQueue` ranks pages by how much is wrong with them; levels rank problems by what they do to an answer. Both exist because "which page needs work" and "what should I fix first" are different questions.
+
+Decisions:
+
+- **The level is a property of the kind of finding**, in one table. A model never rates importance: the same problem would get different ratings on different days, and no one could argue with the rule.
+- **Facts come from fields, never from new message patterns.** Warnings carry `subkind`, `relatedPath`, `linkType` and `data`. `READERS` in `levels.ts` reads the same facts from the messages of findings stored before the fields existed. It is closed: a new warning sets its fields.
+- **Identity does not depend on whether the fields are there.** Products store it. Where an old message did not name the linked page (a description that repeats its link, a link type that is not allowed), identity leaves that page out although the field has it.
+- **Links are counted one way for ranking**, `countIncomingPages`: pages, not links, without links to itself. The audit pass and `--priority` still count every link, because their thresholds, messages and JSON depend on it.
+- **No Node imports**, so a web page can use the same rules as the command line.
+
+Adding a warning type: add it to `WARNING_SUBKINDS` in `src/compiler/warning-types.ts`, place it in `BY_WARNING_TYPE`, give it `WORDS`, and add an example to `test/finding-fixtures.ts`. `tsc` and `test/finding-levels.test.ts` fail until all of that is done.
+
 ## What this module is *not*
 
 - Not a config file. Tuning happens via function arguments at the call site, not via YAML in the graph. If a graph wants stricter or looser thresholds globally, the compiler-integration layer reads a config; this module stays pure.

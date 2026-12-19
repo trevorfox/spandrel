@@ -85,6 +85,8 @@ The [compiler](/architecture/compiler) also runs an audit pass that flags low-si
 - **thin_body** / **overlong_body** — body word count below or above the threshold.
 - **staleness** — git `updated` is old (absolute), well behind sibling neighbors (differential), or stale on a heavily-referenced hub (high_fanin). Sub-code in message.
 
+`spandrel compile` and `spandrel audit` list warnings by [level](/architecture/compiler): what could make an agent answer wrongly first, then what it could miss, then polish. Start at the top.
+
 All audit warnings are advisory — they never block compile. Treat them as candidates for vibe-check triage, not as errors.
 
 ## What matters more than warnings

@@ -1,3 +1,4 @@
+import { shapeWarnings } from "../../access/warnings.js";
 import type { RestHandler } from "../types.js";
 import { shapeNodeAsJson } from "../shape.js";
 import { jsonResponse, errorResponse, readJsonBody } from "../router.js";
@@ -79,8 +80,9 @@ export const handlePutNode: RestHandler = async (req, url, ctx) => {
     return errorResponse(400, (err as Error).message);
   }
 
-  const warnings = (await ctx.store.getWarnings()).filter(
-    (w) => w.path === nodePath || w.path.startsWith(nodePath + "/")
+  const warnings = await shapeWarnings(
+    ctx,
+    (await ctx.store.getWarnings()).filter((w) => w.path === nodePath || w.path.startsWith(nodePath + "/"))
   );
   return jsonResponse(existing ? 200 : 201, {
     success: true,
@@ -173,8 +175,9 @@ export const handleMoveNode: RestHandler = async (req, url, ctx) => {
       await recompileNode(ctx.store, ctx.rootDir, fsPath);
     }
 
-    const warnings = (await ctx.store.getWarnings()).filter(
-      (w) => w.path === toPath || w.path.startsWith(toPath + "/")
+    const warnings = await shapeWarnings(
+      ctx,
+      (await ctx.store.getWarnings()).filter((w) => w.path === toPath || w.path.startsWith(toPath + "/"))
     );
     return jsonResponse(200, { success: true, from: fromPath, to: toPath, moveResult, warnings });
   } catch (err) {

@@ -5,6 +5,7 @@ import type { GraphStore } from "../storage/graph-store.js";
 import type { AccessPolicy } from "../access/policy.js";
 import { accessLevelAtLeast } from "../access/policy.js";
 import type { Actor, AccessLevel, ShapedNode } from "../access/types.js";
+import { shapeWarnings } from "../access/warnings.js";
 import {
   resolveNode,
   resolveContext,
@@ -716,13 +717,16 @@ export function registerReadOnlyTools(
       if (nodePath) {
         if (!readable(nodePath)) return asTextResult([]);
         return asTextResult(
-          warnings.filter(
-            (w) => (w.path === nodePath || w.path.startsWith(nodePath + "/")) && readable(w.path)
+          await shapeWarnings(
+            ctx,
+            warnings.filter(
+              (w) => (w.path === nodePath || w.path.startsWith(nodePath + "/")) && readable(w.path)
+            )
           )
         );
       }
 
-      return asTextResult(warnings.filter((w) => readable(w.path)));
+      return asTextResult(await shapeWarnings(ctx, warnings.filter((w) => readable(w.path))));
     }
   );
 
@@ -828,8 +832,9 @@ export function registerWriteTools(
       action();
       const { sourcePath } = resolveSourcePath(rootDir, thingPath);
       await recompileNode(ctx.store, rootDir, sourcePath);
-      const warnings = (await ctx.store.getWarnings()).filter(
-        (w) => w.path === thingPath || w.path.startsWith(thingPath + "/")
+      const warnings = await shapeWarnings(
+        ctx,
+        (await ctx.store.getWarnings()).filter((w) => w.path === thingPath || w.path.startsWith(thingPath + "/"))
       );
       return { success: true, path: thingPath, message: null, warnings };
     } catch (err: unknown) {
@@ -918,8 +923,9 @@ export function registerWriteTools(
           await recompileNode(ctx.store, rootDir, fsPath);
         }
 
-        const warnings = (await ctx.store.getWarnings()).filter(
-          (w) => w.path === thingPath || w.path.startsWith(thingPath + "/")
+        const warnings = await shapeWarnings(
+          ctx,
+          (await ctx.store.getWarnings()).filter((w) => w.path === thingPath || w.path.startsWith(thingPath + "/"))
         );
         return asTextResult({
           success: true,
@@ -969,8 +975,9 @@ export function registerWriteTools(
           await recompileNode(ctx.store, rootDir, fsPath);
         }
 
-        const warnings = (await ctx.store.getWarnings()).filter(
-          (w) => w.path === to || w.path.startsWith(to + "/")
+        const warnings = await shapeWarnings(
+          ctx,
+          (await ctx.store.getWarnings()).filter((w) => w.path === to || w.path.startsWith(to + "/"))
         );
         return asTextResult({
           success: true,

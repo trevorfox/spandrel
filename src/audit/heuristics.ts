@@ -130,6 +130,7 @@ export function detectVagueQualifiers(
       severity: "advisory",
       message: `Description contains vague qualifiers: ${matches.join(", ")}`,
       detail: { matches },
+      data: { terms: matches },
     };
   }
   return null;
@@ -177,6 +178,7 @@ export function detectTopicOpening(
     severity: "advisory",
     message: `Description leads with topic-style framing without enough substance (${words.length} words)`,
     detail: { wordCount: words.length, openingWord: firstWord },
+    data: { wordCount: words.length },
   };
 }
 
@@ -229,6 +231,7 @@ export function detectThinness(
     severity: "advisory",
     message: `Description is short (${wordCount} words) for a composite node`,
     detail: { wordCount },
+    data: { wordCount },
   };
 }
 
@@ -289,6 +292,11 @@ export function detectTautology(
  */
 const SELF_EVIDENT_LINK_TYPES = ["child-of", "part-of"];
 
+/** Which link a finding is about. An untyped link has no `linkType`. */
+function linkFacts(link: EdgeAuditInput): Pick<Finding, "relatedPath" | "linkType"> {
+  return { relatedPath: link.to, ...(link.type && { linkType: link.type }) };
+}
+
 /**
  * Missing edge description: null/empty/whitespace-only description on a typed
  * link whose type isn't self-evident. Plain-English structural types
@@ -318,6 +326,7 @@ export function detectMissingEdgeDescription(
       to: link.to,
       type: link.type,
     },
+    ...linkFacts(link),
   };
 }
 
@@ -360,11 +369,12 @@ export function detectTautologousEdgeDescription(
   }
 
   if (matched === null) return null;
+  const repeatsType = matched === type || matched === typeAsPhrase;
 
   return {
     kind: "weak_edge_description",
     severity: "advisory",
-    message: `Edge description "${link.description}" restates its ${matched === type || matched === typeAsPhrase ? "type" : "target path"} (subkind: tautologous)`,
+    message: `Edge description "${link.description}" restates its ${repeatsType ? "type" : "target path"} (subkind: tautologous)`,
     detail: {
       subkind: "tautologous",
       to: link.to,
@@ -372,6 +382,8 @@ export function detectTautologousEdgeDescription(
       description: link.description,
       matched,
     },
+    ...linkFacts(link),
+    data: { description: link.description, repeats: repeatsType ? "type" : "target" },
   };
 }
 
@@ -408,6 +420,8 @@ export function detectThinEdgeDescription(
       description: link.description,
       wordCount,
     },
+    ...linkFacts(link),
+    data: { description: link.description },
   };
 }
 
@@ -461,6 +475,7 @@ export function detectStubMarkers(body: string | null): Finding[] {
       severity: "advisory",
       message: `Body contains stub markers: ${matches.join(", ")} (subkind: ${subkind})`,
       detail: { subkind, matches },
+      data: { terms: matches },
     });
   }
   return findings;
@@ -534,6 +549,7 @@ export function detectThinBody(
       threshold,
       hasChildren,
     },
+    data: { wordCount },
   };
 }
 
@@ -564,6 +580,7 @@ export function detectOverlongBody(
     severity: "advisory",
     message: `Body is long (${wordCount} words, threshold ${maxWords}) — consider decomposing into a composite`,
     detail: { wordCount, threshold: maxWords },
+    data: { wordCount },
   };
 }
 
@@ -642,6 +659,7 @@ export function detectAbsoluteStaleness(
       ageDays: Math.floor(ageDays),
       thresholdDays,
     },
+    data: { days: Math.floor(ageDays) },
   };
 }
 
@@ -700,6 +718,7 @@ export function detectDifferentialStaleness(
       thresholdDays,
       neighborCount: neighborMs.length,
     },
+    data: { days: Math.floor(gapDays) },
   };
 }
 
@@ -751,6 +770,7 @@ export function detectHighFanInLowFreshness(
       inDegree,
       inDegreeThreshold,
     },
+    data: { days: Math.floor(ageDays), linkCount: inDegree },
   };
 }
 

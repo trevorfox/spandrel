@@ -35,6 +35,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import * as addFormatsModule from "ajv-formats";
 import type { ErrorObject } from "ajv";
+import type { ValidationWarning } from "../compiler/types.js";
 
 // ajv-formats ships as a CJS module with the plugin on `default` and also on
 // `module.exports`. Under Node16 ESM module resolution TypeScript sees the
@@ -114,7 +115,7 @@ export type SchemaWarningCode =
   | "naming_violation"
   | "invalid_graph_schema";
 
-export interface SchemaWarning {
+export interface SchemaWarning extends Pick<ValidationWarning, "relatedPath" | "linkType" | "data"> {
   path: string;
   code: SchemaWarningCode;
   message: string;
@@ -334,6 +335,7 @@ export function validateMember(
             warnings.push({
               path: member.path,
               code: "missing_required_link",
+              linkType,
               message: `Member missing required outgoing link of type \`${linkType}\`.`,
             });
           }
@@ -345,6 +347,9 @@ export function validateMember(
               warnings.push({
                 path: member.path,
                 code: "link_target_mismatch",
+                relatedPath: link.to,
+                linkType,
+                data: { targetPrefix: decl.target },
                 message: `Link of type \`${linkType}\` targets \`${link.to}\` but declared target prefix is \`${decl.target}\` (descendants-or-self).`,
               });
             }
@@ -371,6 +376,8 @@ export function validateMember(
           warnings.push({
             path: member.path,
             code: "disallowed_link_type",
+            relatedPath: link.to,
+            ...(link.type && { linkType: link.type }),
             message: `Link type \`${link.type}\` is not declared in this collection's \`outgoing_links\` (enforce: true).`,
           });
         }
@@ -387,6 +394,7 @@ export function validateMember(
           warnings.push({
             path: member.path,
             code: "missing_required_subcollection",
+            data: { folder: required },
             message: `Member missing required subcollection \`${required}\`.`,
           });
         }
@@ -415,6 +423,7 @@ export function validateMember(
         warnings.push({
           path: member.path,
           code: "naming_violation",
+          data: { stem, pattern },
           message: `Path stem \`${stem}\` does not match \`graph.naming.child_path_pattern\` (\`${pattern}\`).`,
         });
       }

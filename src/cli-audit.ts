@@ -18,6 +18,8 @@
  * - `--priority` (WS-C2) ranks findings by `(findingCount, inDegree, ageDays)`
  *   and prints a queue ordered by score descending. Same compile pipeline as
  *   the default invocation, just grouped + scored before render.
+ * - Human output groups findings by level, most important first (`audit/levels.ts`).
+ *   JSON keeps the order the checks produced them in.
  * - Filters AND-combine: a warning must pass every active filter to print.
  */
 
@@ -26,13 +28,14 @@ import fs from "node:fs";
 import { compile, addGitMetadata } from "./compiler/compiler.js";
 import { runAuditPass } from "./compiler/audit-pass.js";
 import type { ValidationWarning } from "./compiler/types.js";
+import { renderByLevel } from "./cli-findings.js";
 import { buildPriorityQueue, type NodeMetadata } from "./audit/priority.js";
 import type { QueueItem } from "./audit/types.js";
 import {
   computeContentHash,
   openStore,
 } from "./audit/embeddings-store.js";
-import { findMissingLinks, type MissingLinkCandidate } from "./audit/missing-links.js";
+import { findMissingLinks, missingLinkWarning, type MissingLinkCandidate } from "./audit/missing-links.js";
 import { readAccessConfig } from "./access/config.js";
 import { ALL_JUDGE_SCOPES, linkAccess, unknownAccess, parseJudgeScopes, planJudges, runJudges, type JudgeScope } from "./audit/judge/index.js";
 import { DEFAULT_MAX_LINKS_PER_PAGE, rankMissingLinks } from "./audit/judge/pairs.js";
@@ -211,36 +214,6 @@ function formatHumanLine(w: ValidationWarning): string {
 }
 
 /**
- * Render the filtered warning set as a human-readable block. Groups by path —
- * each node's findings clustered together, paths in the order they first
- * appear in the warnings list. Returns an empty string when there are no
- * findings (callers handle the "No audit findings." message themselves so the
- * caller controls whether the empty case is silent or noisy).
- *
- * Scored warnings are a ranked worklist: they print last, in the order given,
- * because grouping them by path would lose the ranking.
- */
-function renderHuman(warnings: ValidationWarning[]): string {
-  if (warnings.length === 0) return "";
-
-  // Preserve first-seen path order; group all findings under each path.
-  const byPath = new Map<string, ValidationWarning[]>();
-  for (const w of warnings) {
-    if (w.score !== undefined) continue;
-    const list = byPath.get(w.path) ?? [];
-    list.push(w);
-    byPath.set(w.path, list);
-  }
-
-  const lines: string[] = [];
-  for (const [, group] of byPath) {
-    for (const w of group) lines.push(formatHumanLine(w));
-  }
-  for (const w of warnings) if (w.score !== undefined) lines.push(formatHumanLine(w));
-  return lines.join("\n");
-}
-
-/**
  * Entry-point handler for `spandrel audit`. Compiles the graph, runs the audit
  * pass, applies filters, and writes formatted output. Exposed for tests as
  * well as the CLI dispatcher.
@@ -337,9 +310,9 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     const result = await runJudges(graph, plan, { provider, concurrency: options.judgeConcurrency });
     // Judged pairs supersede the raw cosine candidates from --semantic.
     if (scopes.includes("pairs")) {
-      allWarnings = allWarnings.filter((w) => !(w.type === "missing_link" && w.message.startsWith("[missing_link] ")));
+      allWarnings = allWarnings.filter((w) => !(w.type === "missing_link" && w.subkind !== "judged"));
     }
-    // Missing links go last as one list, most relevant first, so a fixer can work down it.
+    // Missing links go last as one list, most relevant first, so a fixer reading the JSON can work down it.
     const isLink = (w: ValidationWarning) => w.type === "missing_link";
     const perPage = options.judgeMaxLinks ?? DEFAULT_MAX_LINKS_PER_PAGE;
     const links = rankMissingLinks(result.warnings.filter(isLink), perPage);
@@ -388,7 +361,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     if (filtered.length === 0) {
       stdout("No audit findings.");
     } else {
-      stdout(renderHuman(filtered));
+      stdout(renderByLevel(filtered, await store.getEdges(), formatHumanLine).join("\n"));
     }
   }
 
@@ -678,11 +651,7 @@ function runSemanticPass(
       similarityThreshold: opts.similarityThreshold,
       maxCandidatesPerNode: opts.maxCandidatesPerNode,
     });
-    const warnings: ValidationWarning[] = candidates.map((c) => ({
-      path: c.source,
-      type: "missing_link" as const,
-      message: `[missing_link] Considered linking to ${c.target} (cos ${c.similarity.toFixed(2)})`,
-    }));
+    const warnings = candidates.map(missingLinkWarning);
     return { warnings, candidates };
   } finally {
     store.close();

@@ -688,6 +688,7 @@ function emitUnknownLinkTypeWarnings(
     warnings.push({
       path: edge.from,
       type: "unknown_link_type",
+      linkType: edge.linkType,
       message: `Link edge uses linkType "${edge.linkType}" which is not declared in _links/config.yaml. Add it to the registry, or use an existing type.`,
     });
   }
@@ -722,6 +723,8 @@ function emitUnderusedLinkTypeWarnings(
     warnings.push({
       path: samplePath,
       type: "underused_link_type",
+      linkType: stem,
+      data: { uses: count },
       message: `Link type "${stem}" used ${count} time${count === 1 ? "" : "s"} across the graph (min_uses: ${registry.minUses}). Consider reusing an existing type or extending the registry.`,
     });
   }
@@ -765,6 +768,8 @@ function validate(
         warnings.push({
           path: edge.from,
           type: "broken_link",
+          relatedPath: edge.to,
+          ...(edge.linkType && { linkType: edge.linkType }),
           message: `Node ${edge.from} links to ${edge.to} which does not exist`,
         });
       }
@@ -795,6 +800,7 @@ function validate(
             warnings.push({
               path: node.path,
               type: "unlisted_child",
+              relatedPath: childPath,
               message: `Node ${node.path} has child ${childPath} not mentioned in its content`,
             });
           }

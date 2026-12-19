@@ -204,6 +204,8 @@ function fieldFindings(node: SpandrelNode, res: DecisionResponse): ValidationWar
     {
       path: node.path,
       type: "content_conflict",
+      subkind: "judged_frontmatter",
+      data: { fields: stale.map((f) => ({ name: f.key, value: f.value })) },
       message: `[content_conflict.judged_frontmatter] Frontmatter says ${said}, but the body says otherwise; one of them is out of date.`,
     },
   ];
@@ -228,6 +230,8 @@ export function interpretNode(node: SpandrelNode, res: DecisionResponse, graph: 
     return {
       path: node.path,
       type: "weak_description" as const,
+      subkind: `judged_${sub}` as const,
+      ...(sub === "indistinct" && { data: { similarTo: confusableSiblings } }),
       message: `[weak_description.judged_${sub}] ${NODE_FINDINGS[sub]}${extra}`,
     };
   });

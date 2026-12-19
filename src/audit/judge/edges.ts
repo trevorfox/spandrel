@@ -176,40 +176,46 @@ export function interpretEdgeAnswers(
   const targetLabel = target ? `"${target.name}" (${edge.to})` : edge.to;
   const linkLabel = edge.linkType ? `"${edge.linkType}" link` : "Link";
   const lead = `${linkLabel} to ${targetLabel}`;
+  const link = { path: edge.from, relatedPath: edge.to, ...(edge.linkType && { linkType: edge.linkType }) };
   const out: ValidationWarning[] = [];
 
   if (r[EDGE_QUESTION_IDS.targetFitsType] === "no") {
     out.push({
-      path: edge.from,
+      ...link,
       type: "link_mismatch",
+      subkind: "judged_wrong_kind",
       message: `[link_mismatch.judged_wrong_kind] ${lead}: the target is not the kind of thing a "${edge.linkType}" link points to`,
     });
   }
   if (r[EDGE_QUESTION_IDS.relationContradicted] === "yes") {
     out.push({
-      path: edge.from,
+      ...link,
       type: "link_mismatch",
+      subkind: "judged_contradicted",
       message: `[link_mismatch.judged_contradicted] ${lead}: something in the source or target says this relationship does not hold`,
     });
   }
   if (r[EDGE_QUESTION_IDS.saysWhy] === "no") {
     out.push({
-      path: edge.from,
+      ...link,
       type: "weak_edge_description",
+      subkind: "judged_no_reason",
       message: `[weak_edge_description.judged_no_reason] ${lead}: the description does not say why the target matters to this node`,
     });
   }
   if (r[EDGE_QUESTION_IDS.specific] === "no") {
     out.push({
-      path: edge.from,
+      ...link,
       type: "weak_edge_description",
+      subkind: "judged_generic",
       message: `[weak_edge_description.judged_generic] ${lead}: the description is generic and would fit any link of this type`,
     });
   }
   if (r[EDGE_QUESTION_IDS.contradicts] === "yes") {
     out.push({
-      path: edge.from,
+      ...link,
       type: "weak_edge_description",
+      subkind: "judged_contradicts_target",
       message: `[weak_edge_description.judged_contradicts_target] ${lead}: the description contradicts what the target says about itself`,
     });
   }
