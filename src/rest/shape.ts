@@ -1,3 +1,4 @@
+import { shapeAuthor } from "../access/frontmatter.js";
 import type { GraphStore } from "../storage/graph-store.js";
 import type { AccessPolicy } from "../access/policy.js";
 import type { AccessLevel, Actor, ShapedEdge } from "../access/types.js";
@@ -113,7 +114,7 @@ export async function shapeNodeAsJson(
     }
     out.created = node.created;
     out.updated = node.updated;
-    out.author = node.author;
+    out.author = await shapeAuthor({ store, policy, actor }, node.author);
   }
 
   // Children — nested Node JSON to the requested depth, or a flat summary list.

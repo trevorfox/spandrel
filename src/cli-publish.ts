@@ -6,6 +6,7 @@ import { emitGraph } from "./compiler/emit-graph.js";
 import { loadAccessConfig } from "./access/config.js";
 import { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
 import type { AccessLevel, Actor } from "./access/types.js";
+import { shapeAuthor, shapeFrontmatter } from "./access/frontmatter.js";
 import { shapeWarnings } from "./access/warnings.js";
 import type { SpandrelNode, SpandrelEdge, ValidationWarning } from "./compiler/types.js";
 import { InMemoryGraphStore } from "./storage/in-memory-graph-store.js";
@@ -105,6 +106,7 @@ export async function stripPrivateNodes(
 
   const policy = new AccessPolicy(config);
   const actor: Actor = { tier: "anonymous" };
+  const reader = { store: source, policy, actor };
 
   const filtered = new InMemoryGraphStore();
   const visiblePaths = new Set<string>();
@@ -127,6 +129,7 @@ export async function stripPrivateNodes(
     //  - at higher levels, withheld fields come through as empty defaults
     //    ("" / [] / {} / null) — never as the raw node's values. The SPA
     //    treats missing descriptions or content as "nothing to show".
+    // Frontmatter can name hidden pages, so it goes through its own shaping.
     const wireNode: SpandrelNode = accessLevelAtLeast(level, "description")
       ? {
           path: node.path,
@@ -137,10 +140,10 @@ export async function stripPrivateNodes(
           parent: projected.parent ?? null,
           children: projected.children ?? [],
           content: projected.content ?? "",
-          frontmatter: projected.frontmatter ?? {},
+          frontmatter: projected.frontmatter ? await shapeFrontmatter(reader, { path: node.path, frontmatter: projected.frontmatter }) : {},
           created: projected.created ?? null,
           updated: projected.updated ?? null,
-          author: projected.author ?? null,
+          author: await shapeAuthor(reader, projected.author ?? null),
         }
       : ({ path: node.path, name: projected.name ?? "" } as SpandrelNode);
 
@@ -169,7 +172,7 @@ export async function stripPrivateNodes(
   // Warnings ride along for the publisher's own benefit. One that is on a
   // stripped node, or says anything about one, stays behind.
   const warnings: ValidationWarning[] = await shapeWarnings(
-    { store: source, policy, actor },
+    reader,
     (await source.getWarnings()).filter((w) => visiblePaths.has(w.path))
   );
   await filtered.replaceWarnings(warnings);

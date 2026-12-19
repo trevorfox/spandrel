@@ -106,6 +106,7 @@ import {
   accessLevelAtLeast,
   loadAccessConfig,
   shapeWarnings, //      the warnings a reader may see
+  shapeFrontmatter, //   a page's frontmatter for a reader
 } from "spandrel";
 
 import type {
@@ -132,6 +133,8 @@ const findings = rankFindings(mergeFindings(shown), countIncomingPages(edges));
 - A type Spandrel does not have is left out, unless the reader may see everything. Check your own types yourself.
 - If you subclass `AccessPolicy` and override `resolveLevel` or `shapeEdge`, your rules are used for every warning. You do not have to do anything else. `seesEverything` is then false for everyone; override it as well if some readers have no limits and should also get your own types.
 - Show totals of the result, never of what went in: the difference tells a reader how much is hidden.
+
+`shapeFrontmatter({ store, policy, actor }, node)` returns the frontmatter of a page this reader can read, without links to pages they may not see and without any other value that is the address of one. Call it wherever your product shows or exports frontmatter: `policy.shapeNode` returns it as stored. It does not look inside running text.
 
 ### REST wire surface
 

@@ -6,7 +6,7 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Messages, existing fields, JSON order, exit codes and thresholds are unchanged.
 
-**If you publish a graph that hides pages, upgrade and publish it again.** Warnings in the published files could name hidden pages; see Security below.
+**If you publish a graph that hides pages, upgrade and publish it again.** The published files could name hidden pages, in warnings and in the frontmatter of visible pages; see Security below.
 
 ### Added
 
@@ -14,6 +14,7 @@ Findings now say how much they matter. Every warning type has one of three level
 - **Fields on `ValidationWarning`.** Optional `subkind`, `relatedPath`, `linkType` and `data` (word counts, days, terms and similar), filled in by every check that has them. They appear in `audit --format json`, `graph.json` and MCP and REST warnings.
 - **`WARNING_TYPES` and `WARNING_SUBKINDS`.** The list of warning types and subkinds as values, so a consumer can test that it handles all of them.
 - **`shapeWarnings({ store, policy, actor }, warnings)`.** The warnings a reader may see, by the rule under Security below. For products that show warnings on their own pages. It uses the rules of a subclass of `AccessPolicy` too. `AccessPolicy` gains `seesEverything(actor)` and `resolveUnknownPage(actor, path)`, and `resolveLevel` takes `null` for metadata that is not known.
+- **`shapeFrontmatter({ store, policy, actor }, node)`.** A page's frontmatter without what names hidden pages, by the rule under Security below. For products that show or export frontmatter.
 - **`countIncomingPages(edges)`.** How many pages link to each page: pages, not links, without a page's links to itself.
 
 ### Changed
@@ -28,6 +29,21 @@ Findings now say how much they matter. Every warning type has one of three level
   - **Versions:** every release up to and including 0.16.0. Graphs without an access config, or that show every page to everyone, are not affected.
   - **What to do:** upgrade, then run `spandrel publish` again and replace the published files. Upgrading alone does not change a bundle that is already online, and copies that others or search engines kept stay as they are. If a page path is itself sensitive, rename the page. Restart running MCP and REST servers.
   - **What changes:** a reader now gets a warning only if they can read the page it is on (`content`) and see everything it says. Otherwise the whole warning is left out. Warnings that count links or say there are none (such as `orphan_node`) go only to readers who can read every page. Whoever may see everything gets the same warnings as before, and so do `compile`, `audit` and the local viewer in `dev`.
+
+- **Frontmatter of visible pages could name pages a reader may not see.** The list of links was filtered, but the published frontmatter was not. If a visible page linked to a hidden one, the files still held that link.
+  - **What could be seen:** the path of the hidden page, the link's type and its description, and paths of hidden pages in other fields, such as `author`. The hidden pages themselves were not published.
+  - **Where:** `graph.json` from `spandrel publish`, and the `.json` and `.md` files of each page. MCP (`get_node`, `context`) and REST (`GET /node`) do not send frontmatter, but did send the `author`.
+  - **Versions:** every release up to and including 0.16.0. Graphs without an access config, or that show every page to everyone, are not affected.
+  - **What to do:** upgrade, run `spandrel publish` again and replace the published files. Restart running MCP and REST servers.
+  - **What changes:** links to pages the reader may not see are left out of the frontmatter, and so is any other value that is the address of a hidden page, at any depth. If an object holds such an address, the whole object is left out. Whoever may see everything gets the same files as before.
+  - **What stays:** text. If you write the path or name of a hidden page in the body, the description or another sentence on a visible page, it is published as you wrote it, inline links included. Check the text of your public pages.
+
+- **A page with broken YAML could lose its access rules.** When one process read the same broken file a second time, the page came into the graph with no metadata and with the whole file as its text.
+  - **What could be seen:** the text and frontmatter of that page, if a rule on metadata (`deny`, such as hiding `status: private`) was all that hid it. Rules by path still worked.
+  - **Where:** programs that compile the same files more than once in one process, such as `spandrel dev` or a server that compiles again after a change. `spandrel publish` from the command line reads each file once, so it was affected only if two files had exactly the same broken content.
+  - **Versions:** every release up to and including 0.16.0.
+  - **What to do:** upgrade and restart. If that may apply to files you published, publish again.
+  - **What changes:** the page stays out of the graph, with an `invalid_frontmatter` warning, until its YAML is fixed. `spandrel validate-plugin`, when called more than once from code, now reports a broken `SKILL.md` every time.
 
 ## [0.16.0] — 2026-12-18
 
