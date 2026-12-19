@@ -53,7 +53,7 @@ function provider(p: number, fail = false): DecisionProvider & { calls: Decision
       for (const [id, q] of Object.entries(req.questions)) {
         if (q.type === "choice") {
           const opts = Object.keys(q.criteria);
-          answers[id] = { type: "choice", choice: opts[0], confidence: 1, probabilities: Object.fromEntries(opts.map((o, i) => [o, i === 0 ? 1 : 0])) };
+          answers[id] = { type: "choice", choice: opts[0], probabilities: Object.fromEntries(opts.map((o, i) => [o, i === 0 ? 1 : 0])) };
         } else if (q.type === "noul") {
           answers[id] = { type: "noul", probability: p };
         }

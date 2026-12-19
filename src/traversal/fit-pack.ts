@@ -12,7 +12,7 @@ const MIN_INSPECTED = 20;
 const MIN_EDGES = 20;
 /** Incoming links each node keeps before whole nodes are dropped. */
 const MIN_INCOMING_PER_NODE = 5;
-const MAX_RUNNER_UPS = 10;
+const MAX_RUNNER_UPS = 15;
 const TRUNCATION_NOTE = "\n\n[Truncated to fit. Use get_content for the full body.]";
 
 /**

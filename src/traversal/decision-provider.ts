@@ -25,8 +25,12 @@ export type DecisionQuestion =
   | {
       type: "choice";
       instructions: string;
-      /** Option name → description. Option names are sent to the model. */
-      criteria: Record<string, string>;
+      /**
+       * Option name → what the option is. Names are sent to the model, so use
+       * meaningful ones (e.g. node paths). Values may be strings or objects
+       * with named fields. At most 255 options.
+       */
+      criteria: Record<string, unknown>;
     };
 
 export type DecisionAnswer =
@@ -48,12 +52,10 @@ export type DecisionAnswer =
     }
   | {
       type: "choice";
-      /** Highest-probability option name. */
+      /** Name of the most likely option. */
       choice: string;
-      /** Probability per option name; sums to ~1. */
+      /** Probability of each option, keyed by option name. */
       probabilities: Record<string, number>;
-      /** Model-reported confidence in [0, 1] (peakedness, not correctness). */
-      confidence: number;
     };
 
 export interface DecisionRequest {
@@ -224,34 +226,24 @@ function parseAnswer(key: string, question: DecisionQuestion, raw: unknown): Dec
   }
 
   if (question.type === "choice") {
-    const options = Object.keys(question.criteria);
-    const rawProbs =
-      obj.probabilities && typeof obj.probabilities === "object" && !Array.isArray(obj.probabilities)
-        ? (obj.probabilities as Record<string, unknown>)
-        : {};
+    const names = Object.keys(question.criteria);
+    const rawProbs = obj.probabilities;
     const probabilities: Record<string, number> = {};
-    for (const opt of options) {
-      const v = rawProbs[opt];
-      probabilities[opt] = typeof v === "number" && Number.isFinite(v) ? clamp01(v) : 0;
-    }
-    let choice = typeof obj.choice === "string" && options.includes(obj.choice) ? obj.choice : undefined;
-    if (choice === undefined) {
-      const best = options.reduce<string | undefined>(
-        (acc, opt) => (acc === undefined || probabilities[opt] > probabilities[acc] ? opt : acc),
-        undefined,
-      );
-      if (best === undefined || probabilities[best] === 0) {
-        throw new DecisionProviderError(
-          `Jev API error: choice answer "${key}" missing both a valid \`choice\` and \`probabilities\``,
-        );
+    if (rawProbs && typeof rawProbs === "object") {
+      for (const name of names) {
+        const v = (rawProbs as Record<string, unknown>)[name];
+        probabilities[name] = typeof v === "number" && Number.isFinite(v) ? clamp01(v) : 0;
       }
-      choice = best;
     }
-    const confidence =
-      typeof obj.confidence === "number" && Number.isFinite(obj.confidence)
-        ? clamp01(obj.confidence)
-        : probabilities[choice];
-    return { type: "choice", choice, probabilities, confidence };
+    const choice = typeof obj.choice === "string" && names.includes(obj.choice) ? obj.choice : undefined;
+    if (!choice && Object.keys(probabilities).length === 0) {
+      throw new DecisionProviderError(
+        `Jev API error: choice answer "${key}" missing both \`choice\` and \`probabilities\``,
+      );
+    }
+    const top = choice ?? names.reduce((a, b) => (probabilities[b] > probabilities[a] ? b : a));
+    if (Object.keys(probabilities).length === 0) for (const n of names) probabilities[n] = n === top ? 1 : 0;
+    return { type: "choice", choice: top, probabilities };
   }
 
   // score

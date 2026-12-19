@@ -4,15 +4,23 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
-### Changed (experimental `collect_context`)
-
-- **Links into an opened node are listed on that node.** Each `nodes[]` entry in a context pack now has `incoming`: `{ total, links, more? }`, the typed links pointing at it with the full visible count, at most 15 listed, and `more` (the exact `get_references` call) when the list is partial. `edges` now holds only the other typed links (out of opened nodes, and to and from runner-ups). Incoming lists and `edges` share the existing 60-link budget, so pack size is unchanged; when a pack is trimmed to fit, incoming lists are shortened (weakest node first) before whole nodes are dropped. Library callers reading `edges` for links into packed nodes should read `nodes[].incoming` instead. New exported types: `IncomingLink`, `IncomingLinks`.
-- **`collect_context` is presented as the first call.** With `--jev`, the server instructions and the tool description now tell the agent to call `collect_context` first for most questions (goal = the question, start = `/` or a known path), with `context("/")` for browsing. The previous wording ("when you know where to start, prefer…") left the tool unused in most runs.
-
 ### Added (experimental `spandrel audit --judge`)
 
 - **Jev graph judges.** `spandrel audit --judge` asks Jev narrow typed questions about each typed link edge, each node description and each candidate pair, and turns the answers into advisory warnings in code. Every judgment about one object goes in a single request. New warning types: `link_mismatch`, `duplicate_node`, `content_conflict`; judged findings on descriptions and missing links reuse `weak_description`, `weak_edge_description` and `missing_link` with a `judged_*` message tag. Candidate pairs come from a new offline TF-IDF generator, merged with the embedding candidates when `--semantic` is on (judged pairs then replace the raw cosine `missing_link` findings). `--judge-plan` prints the request count without calling Jev; `--judge-scope edges,nodes,pairs` and `--judge-concurrency N` narrow a run. Judged missing links are one list ranked by relevance, at most 3 per page (`--judge-max-links N`). A failed Jev call is reported and exits 1, never read as a "no". Needs `TYPESAFE_API_KEY`. Spec: `specs/2026-12-18-jev-graph-judges.md`.
-- **`DecisionProvider` supports Choice questions and Noul `criteria`** (`{ true, false }` descriptions of what yes and no mean).
+- **`DecisionProvider` Noul questions accept `criteria`** (`{ true, false }` descriptions of what yes and no mean).
+
+## [0.15.0] — 2026-12-18
+
+Experimental `collect_context` changes. The pack now opens one to three bodies, picked by a final ranking that reads the strongest candidates side by side, instead of every node the walk liked; on new held-out tasks this kept answer quality level with 27% fewer agent tokens. Links into an opened node are listed on that node (`incoming`), the MCP tool returns YAML, and the tool is presented as the agent's first call. Library callers reading the pack should note the renamed `coverage.finalRankRan` and the new `nodes[].incoming`.
+
+### Changed (experimental `collect_context`)
+
+- **A final ranking picks which bodies to open.** Body triage is replaced by one decision request that always runs after the walk. The 20 strongest candidates from all hops are read again with an excerpt of their body: one Choice question weighs them against each other (asked twice with the options reversed, and averaged, because the model leans toward the first option), and one Noul per candidate asks whether it holds information the goal needs. Code then opens one body when the Choice gives its top candidate 0.8 or more, up to three otherwise, and none when no candidate fits (`coverage.answerFound: false`). The other candidates are listed, best first, in `runnerUps` (now up to 15). `coverage.bodyTriageRan` is replaced by `coverage.finalRankRan`. On 11 new held-out tasks (5 runs each) this matched the previous pack on score (0.845 vs 0.847) with 27% fewer agent tokens and 10% fewer calls.
+- **Hop questions name their candidate.** Each `open` and `walk` question now carries the candidate's path, name, description and how it was reached, instead of pointing at its position in a shared list.
+- **The MCP tool returns YAML.** `collect_context` on the MCP surface now renders the pack as YAML: bodies as block text, links one per line, other candidates under `candidates`, and no scores. Library callers still get the typed `ContextPack`.
+- **`DecisionProvider` supports Choice questions.** `DecisionQuestion` and `DecisionAnswer` gain a `choice` variant (criteria keyed by option name; probabilities keyed the same way), parsed by `createJevProvider`.
+- **Links into an opened node are listed on that node.** Each `nodes[]` entry in a context pack now has `incoming`: `{ total, links, more? }`, the typed links pointing at it with the full visible count, at most 15 listed, and `more` (the exact `get_references` call) when the list is partial. `edges` now holds only the other typed links (out of opened nodes, and to and from runner-ups). Incoming lists and `edges` share the existing 60-link budget, so pack size is unchanged; when a pack is trimmed to fit, incoming lists are shortened (weakest node first) before whole nodes are dropped. Library callers reading `edges` for links into packed nodes should read `nodes[].incoming` instead. New exported types: `IncomingLink`, `IncomingLinks`.
+- **`collect_context` is presented as the first call.** With `--jev`, the server instructions and the tool description now tell the agent to call `collect_context` first for most questions (goal = the question, start = `/` or a known path), with `context("/")` for browsing. The previous wording ("when you know where to start, prefer…") left the tool unused in most runs.
 
 ### Added (harness)
 

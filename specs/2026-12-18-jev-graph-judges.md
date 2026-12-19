@@ -1,6 +1,6 @@
 # Jev graph judges — `spandrel audit --judge`
 
-Status: implemented, not yet tuned against the live API (2026-12-18). Code: `src/audit/judge/`. Contract: `src/audit/judge/types.ts`.
+Status: implemented, first round of live tuning done (2026-12-18; see Measured). Code: `src/audit/judge/`. Contract: `src/audit/judge/types.ts`.
 
 ## Goal
 
