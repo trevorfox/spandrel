@@ -128,7 +128,7 @@ export interface AuditOptions {
    * (or `decisionProvider`). One Jev request per judged object.
    */
   judge?: boolean;
-  /** Print how many Jev requests `--judge` would send, then stop. No API key needed. */
+  /** Print how many Jev requests `--judge` would send, then stop, even with `judge` set. No API key needed. */
   judgePlan?: boolean;
   /** Which judges to run. Default all: edges, nodes, pairs. */
   judgeScopes?: JudgeScope[];
@@ -312,7 +312,7 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     stderr(
       `judge: ${total} Jev request(s) — edges ${plan.requests.edges}, nodes ${plan.requests.nodes}, pairs ${plan.requests.pairs} (scopes: ${scopes.join(", ")})`,
     );
-    if (options.judgePlan && !options.judge) return { code: 0, warnings: [] };
+    if (options.judgePlan) return { code: 0, warnings: [] };
 
     let provider = options.decisionProvider;
     if (!provider) {

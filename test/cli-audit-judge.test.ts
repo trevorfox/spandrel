@@ -71,6 +71,14 @@ describe("audit --judge", () => {
     expect(() => parseAuditArgs(["g", "--judge-scope", "links"])).toThrow(/unknown scope "links"/);
   });
 
+  it("--judge-plan wins over --judge, so a plan never sends requests", async () => {
+    const out = sink();
+    const err = sink();
+    const p = provider(0.5);
+    await runAudit({ rootDir: fixture(), judge: true, judgePlan: true, decisionProvider: p, stdout: out.write, stderr: err.write });
+    expect(p.calls).toHaveLength(0);
+  });
+
   it("--judge-plan counts requests and calls nothing", async () => {
     const out = sink();
     const err = sink();
