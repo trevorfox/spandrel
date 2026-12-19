@@ -92,10 +92,21 @@ Decided 2026-12-18. Relevance decides whether a link is suggested; "a reader wou
 
 Live on `docs/`: 10 suggestions, 0.94 down to 0.61.
 
+## Frontmatter
+
+A fact kept in frontmatter and again in the body drifts when only one is edited. No field name is special: every short value is treated alike, whatever the graph calls it.
+
+**Frontmatter vs body (node request).** Each short value (`judge/fields.ts`: scalars and lists of scalars, at most 12; no links, URLs, emails, long text, or values that repeat the page's address) gets two questions that name the field: `field_contradicted_<i>` (the body gives a different current value) and `field_outdated_<i>` (the body describes a stage the field says is over, or the reverse). They are separate judgments: "lost" above "we are waiting for a reply" contradicts nothing outright. Either yes raises `[content_conflict.judged_frontmatter]`, one per page, naming the fields. Pages with fields send up to 8,000 characters of body instead of 1,500, because a fact past the cut cannot be checked.
+
+**Frontmatter on links (edge request).** The source's fields are sent with `relationship_contradicted`, so a link that disagrees with a field can be caught. When a field states the same relationship (it names the target, and its key matches the link type, as `owner` does `owned-by`), code treats the relationship as confirmed and does not ask. The match is on the words themselves, for any field and any link type. A field that names the target for another reason (`replaced`, `former_owner`) goes to Jev with the question.
+
+**Cutoffs stay at the shared defaults.** Scores near 0.7 move a little between runs, so a finding there can come and go. Moving a cutoff to settle one case is fitting to that case.
+
+Duplicate findings say the overlap may be intended, since Jev judges whether pages repeat each other, not whether they should.
+
 ## Next
 
 1. Live tuning on `docs/` (public content) with user approval and a budget: read individual answers per question, compare wordings side by side in one request, keep payloads for rerun (`JudgeRunOptions.onRequest`).
 2. Claim-level conflict checks (extract facts, then one Noul per fact against the other page).
 3. Whether `refers=no, needs=yes` (prerequisite-style link) should warn.
-4. Repeated-fact check: flag a volatile fact (status, owner, date, amount) restated away from its home page, before the copies drift into a conflict. Advisory only; deliberate summaries must not be flagged.
-5. Edge state: add the source's scalar frontmatter fields that name the link's role (e.g. `owner:`), so `relationship_contradicted` can see the fact that settles it.
+4. Repeated-fact check: flag a changeable fact (status, owner, date, amount) written out in more than one page, before the copies drift into a conflict. Prototyped, not shipped: Jev recognizes a repeat, but cannot tell a careless copy from a page meant to hold copies (logs, dated records, generated tables), nor a changeable fact from one that never changes. It needs a general way to mark such pages first.

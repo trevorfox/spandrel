@@ -208,7 +208,7 @@ export const pairJudge: ObjectJudge<CandidatePair> = {
         type: "duplicate_node",
         message:
           `[duplicate_node.judged] ${pair.a} and ${pair.b} are about the same thing (p=${fmt(same.p)}) ` +
-          `and one repeats the other (p=${fmt(redundant.p)}); consider merging them.`,
+          `and one repeats the other (p=${fmt(redundant.p)}); merge them, or leave them if the overlap is intended.`,
       });
     }
 
