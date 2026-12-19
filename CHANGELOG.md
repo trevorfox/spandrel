@@ -4,6 +4,18 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+Fewer and more useful findings about old pages.
+
+### Added
+
+- **A finding when a linked page changed after this one did** (`staleness.linked_newer`, polish). A page is reported when a page it declares a link to was updated at least 30 days later: "Pricing changed 45 days after this page did." Each page gets one such finding, which names the newest linked page and counts the others. It leaves out links in the text, links to the page's own parent and children, and pages that more than 5 pages link to. A page that is already reported as a year behind the pages around it does not get this one too.
+- **`follow_changes` for a link type** in `_links/config.yaml`. Set it to `false` when a change to the linked page does not matter to the page that links to it, for example for `led-by`. `authored-by`, `owned-by` and `supersedes` are not followed unless you set it to `true`. `LinkTypeInfo` and `GET /linkTypes` carry it as `followChanges`.
+
+### Changed
+
+- **Age alone is reported once for the graph**, not for each page: "34 of 54 pages were not updated in 180 days", on the root page (`staleness.graph_age`). An old page can be perfectly right. The two rules that compare a page with others are unchanged: a year older than the pages around it, or many links to it while over a year old. `staleness.absolute` is no longer reported. It stays in `WARNING_SUBKINDS`, so findings you stored are still understood.
+
+
 ## [0.17.1] — 2026-12-19
 
 Fewer false alarms in `spandrel audit` and `audit --judge`.

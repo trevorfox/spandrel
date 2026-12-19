@@ -118,7 +118,7 @@ describe.each([["with fields", (w: ValidationWarning) => w], ["stored before the
   it("is left out when it counts, or rules out, what the reader cannot see", async () => {
     // One hidden page anywhere is enough: were the warning shown only while its
     // count is complete, a missing one would give the hidden link away.
-    const whole = ["missing_required_link", "missing_required_subcollection", "orphan_node", "staleness.differential", "staleness.high_fanin", "underused_link_type", "weak_description.judged_contents_list", "weak_description.toc_overlap"];
+    const whole = ["missing_required_link", "missing_required_subcollection", "orphan_node", "staleness.differential", "staleness.graph_age", "staleness.high_fanin", "staleness.linked_newer", "underused_link_type", "weak_description.judged_contents_list", "weak_description.toc_overlap"];
     const counting = every.filter((w) => whole.includes(kind(w)));
     expect(kinds(counting)).toEqual(whole);
     const unrelated = (w: ValidationWarning) => (w.path === "/recipes" ? "/loose/one" : "/recipes");

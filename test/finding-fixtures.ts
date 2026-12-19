@@ -86,7 +86,7 @@ const FILES: Record<string, string> = {
 export async function withBakery<T>(use: (store: GraphStore) => Promise<T>): Promise<T> {
   return withGraph(FILES, async (dir) => {
     const store = await compile(dir);
-    const updated: Record<string, string> = { "/shops/harbor": daysAgo(800), "/shops/mill": daysAgo(800), "/shops/station": daysAgo(10), "/shops": daysAgo(10), "/shops/far": daysAgo(10) };
+    const updated: Record<string, string> = { "/notes/odd": daysAgo(90), "/shops/harbor": daysAgo(800), "/shops/mill": daysAgo(800), "/shops/station": daysAgo(10), "/shops": daysAgo(10), "/shops/far": daysAgo(10) };
     for (const n of await store.getAllNodes()) n.updated = updated[n.path] ?? null;
     // Enough links into /shops/mill to make it a hub.
     const extra: SpandrelEdge[] = ["/", "/notes", "/recipes", "/rules"].map((from) => ({
@@ -165,6 +165,8 @@ export async function everyWarning(): Promise<ValidationWarning[]> {
     ...(await timedOut()),
     ...judged(),
     missingLinkWarning({ source: "/shops/harbor", target: "/shops/mill", similarity: 0.82, reason: "high_similarity_no_edge" }),
+    // Reported for each page up to 0.17.1; products may have it stored.
+    { path: "/shops/mill", type: "staleness", subkind: "absolute", data: { days: 800 }, message: "[staleness.absolute] Not updated in 800 days (threshold 180, subkind: absolute)" },
     // Declared, but a compile error since 0.6.0, so nothing emits it today.
     { path: "/shops", type: "companion_file_lowercase", message: "Rename design.md to DESIGN.md" },
   ];

@@ -11,6 +11,7 @@ export const handleLinkTypes: RestHandler = async (_req, _url, ctx) => {
   const items = Array.from(linkTypes.values()).map((lt) => ({
     stem: lt.stem,
     description: lt.description,
+    followChanges: lt.followChanges,
   }));
   return jsonResponse(200, {
     linkTypes: items,

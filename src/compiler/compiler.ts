@@ -118,7 +118,7 @@ export async function compile(rootDir: string): Promise<GraphStore> {
 
   const linkTypes = new Map<string, LinkTypeInfo>();
   for (const [stem, entry] of linkRegistry.types) {
-    linkTypes.set(stem, { stem, description: entry.description });
+    linkTypes.set(stem, { stem, ...entry });
   }
   await store.replaceLinkTypes(linkTypes);
 

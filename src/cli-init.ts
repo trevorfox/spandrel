@@ -195,7 +195,7 @@ export function validateName(name: string): void {
  * neighbor so an agent can disambiguate "owns vs part-of",
  * "derived-from vs cites", etc.
  */
-export const BASELINE_LINK_TYPES: Array<{ stem: string; description: string }> = [
+export const BASELINE_LINK_TYPES: Array<{ stem: string; description: string; followChanges?: false }> = [
   {
     stem: "owns",
     description:
@@ -218,6 +218,7 @@ export const BASELINE_LINK_TYPES: Array<{ stem: string; description: string }> =
   },
   {
     stem: "supersedes",
+    followChanges: false,
     description:
       "The source replaces the target as the current authoritative version. Use when a newer document, decision, or artifact makes the older one historical — readers should prefer the source over the target going forward. Contrast with `derived-from`, which implies lineage without obsolescence.",
   },
@@ -238,6 +239,7 @@ export const BASELINE_LINK_TYPES: Array<{ stem: string; description: string }> =
   },
   {
     stem: "authored-by",
+    followChanges: false,
     description:
       "The target is the person or team responsible for creating the source. Use to attribute documents, decisions, or artifacts to their authors. The compiler also emits an `authored_by` edge automatically from the `author` frontmatter field; this declared type covers cases where authorship is expressed as a link rather than a single-author field.",
   },
@@ -640,6 +642,9 @@ export function buildLinksConfig(): string {
     `# stem that frontmatter \`links[].type:\` values reference). Descriptions\n` +
     `# are optional — type names should be self-explanatory.\n` +
     `#\n` +
+    `# \`follow_changes: false\` on a type says that a change to the linked page\n` +
+    `# does not concern the page that links to it.\n` +
+    `#\n` +
     `# Governance (both default off):\n` +
     `#   enforce: true       — warn on any type used in the graph but absent below\n` +
     `#   min_uses: N         — warn when a type appears in fewer than N edges\n` +
@@ -649,7 +654,7 @@ export function buildLinksConfig(): string {
     `\n` +
     `types:\n` +
     BASELINE_LINK_TYPES.map(
-      (lt) => `  ${lt.stem}:\n    description: ${q(lt.description)}\n`
+      (lt) => `  ${lt.stem}:\n    description: ${q(lt.description)}\n${lt.followChanges === false ? "    follow_changes: false\n" : ""}`
     ).join("")
   );
 }

@@ -41,8 +41,19 @@ export interface SpandrelEdge {
 export interface WarningData {
   /** Words in the description or body. */
   wordCount?: number;
-  /** Days without an update, or days behind the pages around it (`staleness.differential`). */
+  /**
+   * Days without an update, days behind the pages around it
+   * (`staleness.differential`) or behind `relatedPath` (`staleness.linked_newer`),
+   * or the age that counts as old (`staleness.graph_age`).
+   */
   days?: number;
+  /** Old pages, out of `pageTotal` pages with a date (`staleness.graph_age`). */
+  pageCount?: number;
+  pageTotal?: number;
+  /** The name of the page at `relatedPath` (`staleness.linked_newer`). */
+  relatedName?: string;
+  /** How many more linked pages changed later (`staleness.linked_newer`). Absent when none. */
+  others?: number;
   /** Links pointing at the page (`staleness.high_fanin`). Counts links, not pages. */
   linkCount?: number;
   /** How often the link type is used (`underused_link_type`). */
@@ -94,6 +105,8 @@ export interface ValidationWarning {
 export interface LinkTypeInfo {
   stem: string;
   description?: string;
+  /** `follow_changes`: whether a change to the linked page concerns the page that links to it. Absent when the graph does not say. */
+  followChanges?: boolean;
 }
 
 export interface SpandrelGraph {

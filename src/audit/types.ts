@@ -21,8 +21,9 @@ export type FindingKind =
   | "stub_marker"
   | "thin_body"
   | "overlong_body"
-  // Single kind for all three freshness detectors (G2: see WS-A3 plan).
-  // `detail.subkind` distinguishes "absolute" / "differential" / "high_fanin".
+  // Single kind for all freshness detectors (G2: see WS-A3 plan).
+  // `detail.subkind` distinguishes "linked_newer" / "differential" /
+  // "high_fanin", and "absolute" when `detectAbsoluteStaleness` is called directly.
   | "staleness"
   // A node with zero inbound typed links — nothing in the graph points at it.
   | "orphan_node";
@@ -67,6 +68,14 @@ export interface EdgeAuditInput {
    * undefined, and detectors treat the edge as a normal prose mention.
    */
   fromTocSection?: boolean;
+}
+
+/** A page that another one links to, for `detectNewerLinkedPages`. */
+export interface LinkedPage {
+  path: string;
+  name: string;
+  updated: string | null;
+  linkType?: string;
 }
 
 export interface NodeAuditInput {
@@ -143,6 +152,12 @@ export interface NodeAuditInput {
    * module treats it as an opaque list of timestamps.
    */
   neighborUpdates?: string[];
+
+  /**
+   * Pages this one declares a link to whose changes may concern it. The caller
+   * leaves out link types, common pages and relatives that do not count.
+   */
+  linkedPages?: LinkedPage[];
 
   /**
    * Reference time injected for deterministic auditing. Detectors that need

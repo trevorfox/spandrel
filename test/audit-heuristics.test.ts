@@ -980,8 +980,8 @@ describe("detectHighFanInLowFreshness", () => {
 
 describe("auditNode (freshness integration)", () => {
   it("combines freshness findings with description-level findings", () => {
-    // Description trips `topic_opening`; git metadata trips absolute staleness
-    // and high-fan-in staleness simultaneously. Two children — below item
+    // Description trips `topic_opening`; git metadata trips high-fan-in
+    // staleness, and age alone is no finding for a page. Two children — below item
     // #6's ≥3 suppression threshold so topic_opening still fires.
     const findings = auditNode({
       name: "Deployment",
@@ -994,14 +994,10 @@ describe("auditNode (freshness integration)", () => {
     });
     const kinds = findings.map((f) => f.kind);
     expect(kinds).toContain("topic_opening");
-    expect(kinds.filter((k) => k === "staleness").length).toBeGreaterThanOrEqual(
-      2,
-    );
     const subkinds = findings
       .filter((f) => f.kind === "staleness")
       .map((f) => f.detail?.subkind);
-    expect(subkinds).toContain("absolute");
-    expect(subkinds).toContain("high_fanin");
+    expect(subkinds).toEqual(["high_fanin"]);
   });
 
   it("emits no freshness findings when freshness inputs are absent", () => {

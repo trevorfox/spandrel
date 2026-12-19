@@ -50,7 +50,9 @@ export const WARNING_SUBKINDS = {
   stub_marker: ["framework_scaffold", "template_placeholder", "author_todo"],
   thin_body: [],
   overlong_body: [],
-  staleness: ["absolute", "differential", "high_fanin"],
+  // `graph_age` is one finding for the whole graph, on the root page.
+  // `absolute` was one for each old page up to 0.17.1; kept for stored findings.
+  staleness: ["graph_age", "linked_newer", "differential", "high_fanin", "absolute"],
   orphan_node: [], // zero inbound typed links
 
   // --- Collection schemas ---

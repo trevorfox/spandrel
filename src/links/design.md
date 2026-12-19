@@ -8,7 +8,7 @@ System config that governs the link-type vocabulary used across a Spandrel graph
 
 - `enforce: bool` — when `true`, the compiler emits `unknown_link_type` warnings for any `linkType` used on an edge but absent from `types:`. Default `false`. `mentions`, the type Spandrel gives links in a page's text, is always allowed and never counts as underused.
 - `min_uses: number` — when `> 0`, emits `underused_link_type` warnings for any type that appears in the graph fewer than N times. Default `0`.
-- `types: { [stem]: { description?: string } }` — the declared vocabulary. The YAML key is the canonical stem. Descriptions are optional — type names should be self-explanatory.
+- `types: { [stem]: { description?: string, follow_changes?: bool } }` — the declared vocabulary. `follow_changes: false` says that a change to the linked page does not concern the page that links to it, so the audit does not report it (`staleness.linked_newer`). Default `true`, except for `authored-by`, `owned-by` and `supersedes`. The YAML key is the canonical stem. Descriptions are optional — type names should be self-explanatory.
 
 ## Doctrinal stance
 
