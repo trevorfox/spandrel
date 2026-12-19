@@ -33,7 +33,8 @@ import {
   openStore,
 } from "./audit/embeddings-store.js";
 import { findMissingLinks, type MissingLinkCandidate } from "./audit/missing-links.js";
-import { ALL_JUDGE_SCOPES, parseJudgeScopes, planJudges, runJudges, type JudgeScope } from "./audit/judge/index.js";
+import { readAccessConfig } from "./access/config.js";
+import { ALL_JUDGE_SCOPES, linkAccess, unknownAccess, parseJudgeScopes, planJudges, runJudges, type JudgeScope } from "./audit/judge/index.js";
 import { DEFAULT_MAX_LINKS_PER_PAGE, rankMissingLinks } from "./audit/judge/pairs.js";
 import type { JudgeGraph } from "./audit/judge/types.js";
 import { createJevProvider, type DecisionProvider } from "./traversal/decision-provider.js";
@@ -148,7 +149,7 @@ export interface AuditOptions {
 }
 
 export interface RunAuditResult {
-  /** Exit code. 0 in all normal cases (audit is advisory). */
+  /** Exit code. 0 in all normal cases (audit is advisory); 1 when `--judge` could not check everything. */
   code: number;
   /** The filtered warning set that was printed — useful for programmatic callers. */
   warnings: ValidationWarning[];
@@ -301,18 +302,28 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
   // Jev graph judges. `--judge-plan` only counts requests; `--judge` runs them.
   let judgeFailed = false;
   if (options.judge || options.judgePlan) {
+    const scopes = options.judgeScopes ?? ALL_JUDGE_SCOPES;
     const graph: JudgeGraph = {
       nodes: new Map((await store.getAllNodes()).map((n) => [n.path, n])),
       edges: await store.getEdges(),
       linkTypes: await store.getLinkTypes(),
     };
-    const scopes = options.judgeScopes ?? ALL_JUDGE_SCOPES;
+    // Only the pair judge suggests links, so only it needs to know who can read what.
+    if (scopes.includes("pairs")) {
+      const access = readAccessConfig(options.rootDir);
+      graph.access = access.problem ? unknownAccess(access.problem) : linkAccess(access.config);
+      if (graph.access?.problem) {
+        // The check is incomplete, so the run exits 1, as it does for a failed call.
+        judgeFailed = true;
+        stderr(`judge: _access/config.yaml cannot be used: ${graph.access.problem}. Until it is fixed, no missing links are suggested, because some could expose hidden pages`);
+      }
+    }
     const plan = planJudges(graph, scopes, embeddingCandidates);
     const total = plan.requests.edges + plan.requests.nodes + plan.requests.pairs;
     stderr(
       `judge: ${total} Jev request(s) — edges ${plan.requests.edges}, nodes ${plan.requests.nodes}, pairs ${plan.requests.pairs} (scopes: ${scopes.join(", ")})`,
     );
-    if (options.judgePlan) return { code: 0, warnings: [] };
+    if (options.judgePlan) return { code: judgeFailed ? 1 : 0, warnings: [] };
 
     let provider = options.decisionProvider;
     if (!provider) {
@@ -336,9 +347,15 @@ export async function runAudit(options: AuditOptions): Promise<RunAuditResult> {
     if (links.held > 0) {
       stderr(`judge: showing ${links.kept.length} of ${links.kept.length + links.held} missing links (top ${perPage} per page; raise with --judge-max-links)`);
     }
+    if (graph.access) {
+      stderr(
+        `judge: held back ${result.heldByAccess} missing link(s) ` +
+          (graph.access.problem ? "because access is unknown" : "that would show readers a page they cannot see (_access/config.yaml)"),
+      );
+    }
     stderr(`judge: ${result.requests} request(s) sent, ${result.inputTokens} input tokens, ${result.failures.length} failure(s)`);
     for (const f of result.failures) stderr(`judge: ${f.judge} ${f.objectId} failed: ${f.error}`);
-    judgeFailed = result.failures.length > 0;
+    if (result.failures.length > 0) judgeFailed = true;
   }
 
   const filtered = filterAuditWarnings(allWarnings, {

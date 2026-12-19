@@ -11,8 +11,10 @@ import { edgeJudge } from "./edges.js";
 import { nodeJudge } from "./nodes.js";
 import { pairJudge } from "./pairs.js";
 import { runJudge } from "./run.js";
-import type { CandidatePair, JudgeFailure, JudgeGraph, JudgeRunOptions, ObjectJudge } from "./types.js";
-import type { SpandrelEdge, SpandrelNode, ValidationWarning } from "../../compiler/types.js";
+import type { CandidatePair, JudgeGraph, JudgeRunOptions, JudgeRunResult, ObjectJudge } from "./types.js";
+import type { SpandrelEdge, SpandrelNode } from "../../compiler/types.js";
+
+export { linkAccess, linkAccessFromPolicy, unknownAccess, type LinkAccess } from "./access.js";
 
 export type JudgeScope = "edges" | "nodes" | "pairs";
 export const ALL_JUDGE_SCOPES: JudgeScope[] = ["edges", "nodes", "pairs"];
@@ -50,16 +52,11 @@ export function planJudges(
   };
 }
 
-export interface JudgesResult {
-  warnings: ValidationWarning[];
-  failures: JudgeFailure[];
-  requests: number;
-  inputTokens: number;
-}
+export type JudgesResult = JudgeRunResult;
 
 /** Run every planned scope. Scopes run one after another; requests within a scope run concurrently. */
 export async function runJudges(graph: JudgeGraph, plan: JudgePlan, opts: JudgeRunOptions): Promise<JudgesResult> {
-  const out: JudgesResult = { warnings: [], failures: [], requests: 0, inputTokens: 0 };
+  const out: JudgesResult = { warnings: [], failures: [], requests: 0, inputTokens: 0, heldByAccess: 0 };
   // Thunks, so one scope finishes before the next starts and `concurrency` holds overall.
   const runs = [
     () => runJudge(edgeJudge, plan.edges, graph, opts),
@@ -72,6 +69,7 @@ export async function runJudges(graph: JudgeGraph, plan: JudgePlan, opts: JudgeR
     out.failures.push(...r.failures);
     out.requests += r.requests;
     out.inputTokens += r.inputTokens;
+    out.heldByAccess += r.heldByAccess;
   }
   return out;
 }

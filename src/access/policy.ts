@@ -16,6 +16,10 @@ const ACCESS_LEVEL_ORDER: AccessLevel[] = [
   "traverse",
 ];
 
+export function isAccessLevel(value: unknown): value is AccessLevel {
+  return ACCESS_LEVEL_ORDER.includes(value as AccessLevel);
+}
+
 export function accessLevelAtLeast(level: AccessLevel, minimum: AccessLevel): boolean {
   return ACCESS_LEVEL_ORDER.indexOf(level) >= ACCESS_LEVEL_ORDER.indexOf(minimum);
 }
@@ -78,6 +82,26 @@ function candidateRoles(config: AccessConfig, actor: Actor): string[] {
   const membership = lookupMembershipRole(config, identity);
   if (membership !== null) return [membership];
   return [resolveDefaultRole(config)];
+}
+
+/**
+ * One actor per audience a config can produce: each tier with no known
+ * identity (which resolves to the default role), and one actor per role, named
+ * under `roles` or only under `policies` (a host can assign either through
+ * `Actor.roles`). Member identities resolve to one of those roles.
+ *
+ * For checks that must hold for every reader. An actor holding several roles
+ * gets the highest level any of them grants, so "reads A implies sees B" holds
+ * for a combination of roles whenever it holds for each role alone.
+ */
+export function policyAudiences(config: AccessConfig): Actor[] {
+  const roles = new Set([...Object.keys(config.roles), ...Object.keys(config.policies)]);
+  return [
+    { tier: "anonymous" },
+    { tier: "identified" },
+    { tier: "authenticated" },
+    ...[...roles].map((role): Actor => ({ tier: "authenticated", roles: [role] })),
+  ];
 }
 
 function policyForRole(

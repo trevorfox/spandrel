@@ -140,10 +140,14 @@ const CONTRADICT: DecisionQuestion = {
  * With none declared the type questions are skipped; with exactly one, the
  * Choice would be degenerate, so only the companion Noul is asked and the
  * single type is the suggestion when it fits.
+ *
+ * `mayLink` says which directions the access policy allows. A blocked one
+ * needs no link type. Its relevance is still asked, in the same request, so
+ * the run can report how many suggestions were held back.
  */
 export function pairQuestions(
   linkTypes: Map<string, string | undefined>,
-  opts: { linked?: boolean } = {},
+  opts: { linked?: boolean; mayLink?: { ab: boolean; ba: boolean } } = {},
 ): Record<string, DecisionQuestion> {
   const qs: Record<string, DecisionQuestion> = {
     [PAIR_Q.sameSubject]: SAME_SUBJECT,
@@ -156,13 +160,14 @@ export function pairQuestions(
   qs[PAIR_Q.bRefersA] = refersQuestion("b");
   qs[PAIR_Q.aNeedsB] = needsQuestion("a");
   qs[PAIR_Q.bNeedsA] = needsQuestion("b");
+  const { ab, ba } = opts.mayLink ?? { ab: true, ba: true };
   if (linkTypes.size >= 1) {
-    qs[PAIR_Q.typeABFits] = typeFits("a");
-    qs[PAIR_Q.typeBAFits] = typeFits("b");
+    if (ab) qs[PAIR_Q.typeABFits] = typeFits("a");
+    if (ba) qs[PAIR_Q.typeBAFits] = typeFits("b");
   }
   if (linkTypes.size >= 2) {
-    qs[PAIR_Q.typeAB] = typeChoice("a", linkTypes);
-    qs[PAIR_Q.typeBA] = typeChoice("b", linkTypes);
+    if (ab) qs[PAIR_Q.typeAB] = typeChoice("a", linkTypes);
+    if (ba) qs[PAIR_Q.typeBA] = typeChoice("b", linkTypes);
   }
   return qs;
 }

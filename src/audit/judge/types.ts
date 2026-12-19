@@ -22,6 +22,7 @@
  */
 
 import type { SpandrelEdge, SpandrelNode, LinkTypeInfo, ValidationWarning } from "../../compiler/types.js";
+import type { LinkAccess } from "./access.js";
 import type { DecisionProvider, DecisionRequest, DecisionResponse } from "../../traversal/decision-provider.js";
 
 /** Read-only view of the compiled graph that judges build state from. */
@@ -29,6 +30,11 @@ export interface JudgeGraph {
   nodes: Map<string, SpandrelNode>;
   edges: SpandrelEdge[];
   linkTypes: Map<string, LinkTypeInfo>;
+  /**
+   * Who may see what (`linkAccess(config)`), so no suggested link shows a
+   * reader a page they cannot see. Absent: every link may be suggested.
+   */
+  access?: LinkAccess;
 }
 
 /**
@@ -48,6 +54,8 @@ export interface ObjectJudge<O> {
   objectId(obj: O): string;
   buildRequest(obj: O, graph: JudgeGraph): DecisionRequest | null;
   interpret(obj: O, res: DecisionResponse, graph: JudgeGraph): ValidationWarning[];
+  /** How many suggestions `interpret` left out because of `graph.access`. */
+  heldByAccess?(obj: O, res: DecisionResponse, graph: JudgeGraph): number;
 }
 
 /**
@@ -79,6 +87,8 @@ export interface JudgeRunResult {
   /** Number of Jev requests sent (one per judged object). */
   requests: number;
   inputTokens: number;
+  /** Missing-link suggestions held back by `JudgeGraph.access`. */
+  heldByAccess: number;
 }
 
 export interface JudgeRunOptions {

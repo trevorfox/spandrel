@@ -7,6 +7,7 @@ Reference implementation of the [Access Policy](../../docs/architecture/access-p
 - `policy.ts` — `AccessPolicy` class. Implements the four contract methods: `resolveLevel`, `canWrite`, `shapeNode`, `shapeEdge`. Stateless after construction.
 - `types.ts` — `Actor`, `AccessLevel`, `AccessConfig`, `Policy`, `ShapedNode`, `ShapedEdge`. The Actor is three-tier (anonymous / identified / authenticated), per the access-policy spec.
 - `config.ts` — `loadAccessConfig(rootDir)` reads `_access/config.yaml` from a knowledge-repo root.
+  `readAccessConfig(rootDir)` tells a missing file from a broken one, for callers where treating broken as open would be unsafe (`spandrel audit --judge`). `policyAudiences(config)` in `policy.ts` lists one actor per audience, for checks that must hold for every reader.
 - `conformance.ts` — `runAccessPolicyConformance(factory)` runs the four invariants against any AccessPolicy implementation. The default factory uses this package's class.
 
 ## Where the config lives

@@ -35,18 +35,20 @@ export const EDGE_THRESHOLDS: Record<EdgeQuestionId, { yes: number; no: number }
   [EDGE_QUESTION_IDS.contradicts]: { yes: DEFAULT_NOUL_YES, no: DEFAULT_NOUL_NO },
 };
 
-/** Asked whenever the edge has a link type. */
+/**
+ * Asked whenever the edge has a link type. Asks for the link to be read as a
+ * sentence because many types read as a noun too (`tests`, `guides`, `plans`):
+ * asked what the type "names" or "points to", the model expected a page of
+ * tests, and called the thing being tested the wrong kind.
+ */
 export const TARGET_FITS_TYPE: DecisionQuestion = {
   type: "noul",
   instructions:
-    "`source` links to `target` with a link of type `link.type`. Is `target` the kind of thing a `link.type` link points to?",
+    "`source` links to `target` with a link of type `link.type`. Read as a sentence, with `source` as the subject, " +
+    "`link.type` as the verb and `target` as the object, does the link make sense?",
   criteria: {
-    true:
-      "`target` is what the link type names, judged from `target.name`, `target.description` and `target.body_excerpt` " +
-      "(for example, a link of type `owned-by` points to a person or team, and `target` is a team).",
-    false:
-      "`target` is a different kind of thing than the link type names " +
-      "(for example, a link of type `owned-by` points to a meeting note).",
+    true: "`target` is something `source` could stand in that relationship to (for example, a system `owned-by` a team).",
+    false: "`target` is the wrong kind of thing for that relationship (for example, a system `owned-by` a meeting note).",
   },
 };
 

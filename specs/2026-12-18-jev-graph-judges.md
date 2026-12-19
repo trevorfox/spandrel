@@ -55,7 +55,7 @@ Questions (one request): A refers to what B describes; B refers to what A descri
 
 - **Yes/no definitions go in Noul `criteria`**, not inline in the question text. `DecisionProvider` gained the optional `criteria: { true, false }` field the API accepts.
 - **Node judge: one question per sibling** (`fits_sibling_<i>`, sibling named in the question) instead of one "distinct from siblings" question over a sibling list in state. The warning names the confusable sibling(s); siblings are no longer in state.
-- **Edge judge: two validity questions.** `target_fits_link_type` (is the target the right kind of thing) and `relationship_contradicted` (does either page rule this specific relationship out). Contradiction framing so links whose relationship is simply unstated are not flagged. Subkinds: `link_mismatch.judged_wrong_kind`, `link_mismatch.judged_contradicted`.
+- **Edge judge: two validity questions.** `target_fits_link_type` (is the target the right kind of thing; reworded, see "Link types that read as nouns") and `relationship_contradicted` (does either page rule this specific relationship out). Contradiction framing so links whose relationship is simply unstated are not flagged. Subkinds: `link_mismatch.judged_wrong_kind`, `link_mismatch.judged_contradicted`.
 - **Pair judge: linked pairs skip the should-link and link-type questions** (code knows `linked` before the request, so they can't change the outcome); only duplicate and conflict are asked, and `link_types` is left out of state.
 - **Pair excerpts are chosen by shared rare terms** (`sharedTerms`, `excerptByTerms`): the paragraphs where both pages mention the same names, figures or dates, rarest terms first, plus each body's first paragraph. A leading-paragraph cut hid contradictions stated late in long bodies.
 - **One excerpt module** (`judge/excerpt.ts`) for all three judges.
@@ -103,6 +103,52 @@ A fact kept in frontmatter and again in the body drifts when only one is edited.
 **Cutoffs stay at the shared defaults.** Scores near 0.7 move a little between runs, so a finding there can come and go. Moving a cutoff to settle one case is fitting to that case.
 
 Duplicate findings say the overlap may be intended, since Jev judges whether pages repeat each other, not whether they should.
+
+## Access boundaries
+
+A suggestion to link A to B, once followed, writes B's path into page A. If some reader of A may not know B exists, the link leaks it.
+
+**Rule.** Never suggest a link from A to B when any audience that can read A cannot see that B exists.
+
+- *Can read A*: level `description` or higher on A. Links are served from that level. At `exists` a reader gets A's path and name, never its links.
+- *Can see that B exists*: level `exists` or higher on B.
+- *Any audience*: anonymous, identified and authenticated actors with no known identity (they get the default role), and every role named under `roles` or `policies`. Member identities resolve to one of those roles. An actor with several roles gets the highest level any of them grants, so the rule holds for a combination whenever it holds for each role.
+
+Levels come from `AccessPolicy.resolveLevel` with each page's frontmatter, as on every wire surface, so deny rules count. There is no second matcher (`judge/access.ts`).
+
+**Direction.** Each pair still gives one suggestion. When the more relevant direction is blocked, the other is offered only if it is allowed and its own answers pass the truth table. It is never a flipped copy.
+
+**Requests.** Duplicate and conflict are asked for every pair, across boundaries too, so no request is dropped. A blocked direction's link-type questions are left out. Its relevance is still asked, in the same request, because that is the only way to report a true count: the run prints how many pairs had a blocked direction as their best suggestion. The rule applies before the per-page cap, so blocked suggestions use up no places.
+
+**No config, or a broken one.** No `_access/config.yaml` means an open graph, and nothing changes. A config that cannot be read, parsed or evaluated leaves who-can-read-what unknown: no missing links are suggested, the other findings still print, the run says what is wrong and exits 1. (`loadAccessConfig` returns null for both a missing and a misshapen file, so the audit uses `readAccessConfig`, which tells them apart.)
+
+**Hosted callers** set `JudgeGraph.access` to `linkAccess(config)` with a config from any store, or to `linkAccessFromPolicy(policy, audiences)` for their own policy. The CLI uses the same input. `runJudges` returns the count as `heldByAccess`.
+
+**Not covered.** `--semantic` on its own prints raw cosine `missing_link` candidates that no judge has read, and they do not follow this rule. The judged list replaces them whenever the `pairs` scope runs.
+
+**Who may read the findings.** Duplicate and conflict findings name both pages of a pair, which may sit on either side of a boundary. They carry paths and probabilities, never page text. Other judged findings name link targets and frontmatter fields. That is right for the CLI, which the graph's owner runs on files they can already open. A hosted caller must show judge output only to someone who may read the whole graph, and must not show findings page by page to a page's readers.
+
+## Link types that read as nouns
+
+Investigated 2026-12-18, after `link_mismatch.judged_wrong_kind` fired on a correct `tests` link between two collection pages.
+
+**Cause.** The question asked whether the target is "what the link type names" and the kind of thing such a link "points to". Many types read as a noun as well as a verb (`tests`, `guides`, `plans`, `surveys`). Read as a noun, `tests` names a page of tests, so the thing being tested looks like the wrong kind. Types such as `owned-by` and `depends-on` have one reading and scored well.
+
+**Not the cause.** Declaring the type helps little: the worst case moved from 0.08 to 0.11. Adding "or what it lists when it is a collection page" to the question did not help either.
+
+**Change.** The question now asks whether the link makes sense read as a sentence: source as subject, type as verb, target as object. Thresholds are unchanged. All wordings were compared side by side in one request per link, on invented pages:
+
+| | old wording | new wording |
+|---|---|---|
+| Correct links called wrong, 13 links, undeclared and declared (26) | 2 | 0 |
+| Correct links called wrong, 14 held-out links, including noun types such as `owner` | 2 | 0 |
+| Real mismatches caught, 10 links, undeclared and declared (20) | 11 | 14 |
+| Real mismatches caught, 11 held-out links | 8 | 9 |
+| `docs/`, 103 links: called wrong / unsettled | 0 / 12 | 0 / 1 |
+
+The reported link itself was not replayed, because its graph is private. The closest invented copies (two collection pages whose descriptions only list their children, joined by an undeclared `tests` link) scored 0.54 and 0.41 with the old wording, low but above the cutoff, and 0.80 and 0.81 with the new one. Links whose type is also the source's plural (`guides`, `surveys`, `plans`) scored 0.08 to 0.10, and were flagged.
+
+It is not better on every link: a few mismatches the old wording caught now read as unsettled, which gives no warning. A third wording ("could something like `source` have that relationship to something like `target`?") was more lenient still and caught only 6 of the 11 held-out mismatches.
 
 ## Next
 
