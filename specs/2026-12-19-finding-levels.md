@@ -14,7 +14,7 @@ Spandrel reports over thirty types of warning and did not say which to fix first
 4. **Identity**: two findings are the same problem when their finding type and pages match, whatever check found them and however they are worded. Checks that can fail in several ways on one page add the rule. A finding's identity never changes between versions.
 5. **Start here**: the first five by rank, no page more than twice, and no finding type more than twice while there are others.
 6. **Fields are the source of facts.** `subkind`, `relatedPath`, `linkType` and `data` are optional and additive. Messages stay as they are, for people and for tools that already read them.
-7. **Access**: a reader gets `relatedPath` and `linkType` only if a link between the two pages would be shown to them.
+7. **Access**: a reader gets a warning only if they may see everything it says, in its message as well as its fields. See `src/access/design.md`.
 
 ## Command line
 

@@ -76,6 +76,7 @@ Every wire surface must:
 1. Construct an actor from the request. The mechanism is per-surface and per-implementation.
 2. For reads — call the policy to resolve the level, then shape the node or edge before serializing.
    Derived reads (search, filtering, ranking) are held to the same bar: a result may only match on, or quote, information the actor could read directly. A node whose body the actor cannot read must not match on body text, and an edge whose endpoint the actor cannot see must not surface as a match. Otherwise the result itself becomes an oracle for the hidden information.
+   Validation warnings are derived too. A warning goes to a reader only if they hold `content` on the page it is on and may see everything else it says: the pages it names, the rules it quotes, the links it counts. Otherwise it is left out whole, and so is one whose subject cannot be told. A surface must not show a total that includes warnings it left out.
 3. For writes — call the policy to check write authority before performing the write. If denied, return the surface's idiomatic forbidden response.
 4. Treat write authority as gated solely by the policy. The protocol does not gate independently.
 

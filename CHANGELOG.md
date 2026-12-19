@@ -4,19 +4,30 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
-Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Everything is additive: messages, existing fields, JSON order, exit codes and thresholds are unchanged.
+Findings now say how much they matter. Every warning type has one of three levels (wrong answers, missed answers, polish), and the command line lists findings in that order. Warnings also carry what they are about as fields, so a consumer no longer has to read the message text. Messages, existing fields, JSON order, exit codes and thresholds are unchanged.
+
+**If you publish a graph that hides pages, upgrade and publish it again.** Warnings in the published files could name hidden pages; see Security below.
 
 ### Added
 
 - **Finding levels.** `mergeFindings`, `rankFindings`, `startHere`, `describeFinding`, `identityOf` and `findingType` sort findings by level and then by how many pages link to the page, join findings that are the same problem, pick the first few to work on, and explain each in plain words. Also in a module a browser can load: `spandrel/audit/levels.js`. Findings stored by earlier versions work too and keep the same identity. Spec: `specs/2026-12-19-finding-levels.md`.
 - **Fields on `ValidationWarning`.** Optional `subkind`, `relatedPath`, `linkType` and `data` (word counts, days, terms and similar), filled in by every check that has them. They appear in `audit --format json`, `graph.json` and MCP and REST warnings.
 - **`WARNING_TYPES` and `WARNING_SUBKINDS`.** The list of warning types and subkinds as values, so a consumer can test that it handles all of them.
+- **`shapeWarnings({ store, policy, actor }, warnings)`.** The warnings a reader may see, by the rule under Security below. For products that show warnings on their own pages. `AccessPolicy` gains `seesEverything(actor)`, and `resolveLevel` takes `null` for a page whose metadata is not known.
 - **`countIncomingPages(edges)`.** How many pages link to each page: pages, not links, without a page's links to itself.
 
 ### Changed
 
 - **`spandrel audit` and `spandrel compile` group findings by level** in their human-readable output, most important first, then by how many pages link to the page. Each finding is printed on the same line as before; only the order and the headings are new. Judged missing links are therefore no longer one list by relevance here; `--format json` keeps that order. `--priority`, `dev` and `mcp` are unchanged.
-- **The other page of a warning follows the access policy.** `publish`, MCP and REST leave out `relatedPath` and `linkType` when the reader would not be shown a link between the two pages.
+
+### Security
+
+- **Warnings could name pages a reader may not see.** If your graph has an `_access/config.yaml` that hides pages, a warning on a visible page could still tell a reader about a hidden one. For example, a published `graph.json` could hold `Node / has child /hidden not mentioned in its content`.
+  - **What could be seen:** paths of hidden pages and the types of links to them. Over MCP also the descriptions of those links, counts that include hidden links, and rules quoted from a hidden `DESIGN.md`. The text of hidden pages was not shown. On a page shown only by name or description, a published warning could also name links the reader would not get.
+  - **Where:** `graph.json` from `spandrel publish`, which the published site shows in its warnings panel, the MCP `validate` tool, and the results of MCP and REST writes.
+  - **Versions:** every release up to and including 0.16.0. Graphs without an access config, or that show every page to everyone, are not affected.
+  - **What to do:** upgrade, then run `spandrel publish` again and replace the published files. Upgrading alone does not change a bundle that is already online, and copies that others or search engines kept stay as they are. If a page path is itself sensitive, rename the page. Restart running MCP and REST servers.
+  - **What changes:** a reader now gets a warning only if they can read the page it is on (`content`) and see everything it says. Otherwise the whole warning is left out. Warnings that count links or say there are none (such as `orphan_node`) go only to readers who can read every page. Whoever may see everything gets the same warnings as before, and so do `compile`, `audit` and the local viewer in `dev`.
 
 ## [0.16.0] — 2026-12-18
 

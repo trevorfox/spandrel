@@ -706,27 +706,16 @@ export function registerReadOnlyTools(
     },
     async ({ path: nodePath }) => {
       const warnings = await ctx.store.getWarnings();
-      // Levels resolve with each node's frontmatter so metadata deny rules
-      // apply; every warning needs `content` on its own node.
-      const levels = await levelsFor(ctx, [
-        ...(nodePath ? [nodePath] : []),
-        ...warnings.map((w) => w.path),
-      ]);
-      const readable = (p: string) => accessLevelAtLeast(levels.get(p) ?? "none", "content");
+      if (!nodePath) return asTextResult(await shapeWarnings(ctx, warnings));
 
-      if (nodePath) {
-        if (!readable(nodePath)) return asTextResult([]);
-        return asTextResult(
-          await shapeWarnings(
-            ctx,
-            warnings.filter(
-              (w) => (w.path === nodePath || w.path.startsWith(nodePath + "/")) && readable(w.path)
-            )
-          )
-        );
-      }
-
-      return asTextResult(await shapeWarnings(ctx, warnings.filter((w) => readable(w.path))));
+      const level = (await levelsFor(ctx, [nodePath])).get(nodePath) ?? "none";
+      if (!accessLevelAtLeast(level, "content")) return asTextResult([]);
+      return asTextResult(
+        await shapeWarnings(
+          ctx,
+          warnings.filter((w) => w.path === nodePath || w.path.startsWith(nodePath + "/"))
+        )
+      );
     }
   );
 

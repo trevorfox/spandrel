@@ -133,11 +133,15 @@ export class AccessPolicy {
   /**
    * Return the access level this actor has at the given path.
    * When no config is loaded, all reads return at level `traverse` (open mode).
+   *
+   * Pass `null` as `metadata` when it is not known (the page's file could not
+   * be read). A role with a deny rule then grants nothing, since the page might
+   * be one it denies.
    */
   resolveLevel(
     actor: Actor,
     nodePath: string,
-    metadata: Record<string, unknown> = {}
+    metadata: Record<string, unknown> | null = {}
   ): AccessLevel {
     if (!this.config) return "traverse";
 
@@ -146,10 +150,24 @@ export class AccessPolicy {
     for (const role of roles) {
       const policy = policyForRole(this.config, role, nodePath);
       if (!policy) continue;
-      if (policy.deny && matchesDenyRule(metadata, policy.deny)) continue;
+      if (policy.deny && (metadata === null || matchesDenyRule(metadata, policy.deny))) continue;
       best = maxLevel(best, policy.access_level);
     }
     return best;
+  }
+
+  /**
+   * Whether the config lets this actor read every page there is or could be:
+   * one role grants `content` or more on `/**` with no deny rule, or no config
+   * is loaded.
+   */
+  seesEverything(actor: Actor): boolean {
+    const config = this.config;
+    if (!config) return true;
+    return candidateRoles(config, actor).some((role) => {
+      const policy = config.policies[role];
+      return policy?.paths.includes("/**") && !policy.deny && accessLevelAtLeast(policy.access_level, "content");
+    });
   }
 
   /**

@@ -105,6 +105,7 @@ import {
   AccessPolicy,
   accessLevelAtLeast,
   loadAccessConfig,
+  shapeWarnings, //      the warnings a reader may see
 } from "spandrel";
 
 import type {
@@ -118,6 +119,18 @@ import type {
   ShapedEdge,
 } from "spandrel";
 ```
+
+`shapeWarnings({ store, policy, actor }, warnings)` returns the warnings this reader may see, unchanged and in order. Call it wherever your product shows warnings to someone, before counting, ranking or merging them:
+
+```ts
+const shown = await shapeWarnings({ store, policy, actor }, storedWarnings);
+const findings = rankFindings(mergeFindings(shown), countIncomingPages(edges));
+```
+
+- Pass the whole graph as `store`, not one already cut down for the reader. Edges are needed as well as pages.
+- Warnings stored by earlier versions, without fields, are safe to pass: the rule reads the message too, and leaves out a warning when it cannot tell what that names.
+- A type Spandrel does not have is left out, unless the reader may see everything. Check your own types yourself.
+- Show totals of the result, never of what went in: the difference tells a reader how much is hidden.
 
 ### REST wire surface
 
