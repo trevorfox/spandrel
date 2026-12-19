@@ -157,11 +157,38 @@ export class AccessPolicy {
   }
 
   /**
+   * The level on a page whose metadata is not known, because the graph does not
+   * hold it. Fails closed: rules that depend on metadata grant nothing.
+   *
+   * An overridden `resolveLevel` may not expect `null`, so it gets metadata that
+   * looks empty and notes whether it was read.
+   */
+  resolveUnknownPage(actor: Actor, nodePath: string): AccessLevel {
+    if (this.resolveLevel === AccessPolicy.prototype.resolveLevel) return this.resolveLevel(actor, nodePath, null);
+    let read = false;
+    const noted = <T>(value: T) => () => ((read = true), value);
+    const metadata = new Proxy<Record<string, unknown>>({}, {
+      get: noted(undefined),
+      has: noted(false),
+      ownKeys: noted([]),
+      getOwnPropertyDescriptor: noted(undefined),
+    });
+    const level = this.resolveLevel(actor, nodePath, metadata);
+    return read ? "none" : level;
+  }
+
+  /**
    * Whether the config lets this actor read every page there is or could be:
    * one role grants `content` or more on `/**` with no deny rule, or no config
    * is loaded.
+   *
+   * The config says nothing about rules a host adds by overriding
+   * `resolveLevel` or `shapeEdge`, so this is then false for everyone. Such a
+   * host can override this method too; false is always safe.
    */
   seesEverything(actor: Actor): boolean {
+    const own = AccessPolicy.prototype;
+    if (this.resolveLevel !== own.resolveLevel || this.shapeEdge !== own.shapeEdge) return false;
     const config = this.config;
     if (!config) return true;
     return candidateRoles(config, actor).some((role) => {

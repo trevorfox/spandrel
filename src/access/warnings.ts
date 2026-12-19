@@ -129,7 +129,7 @@ export async function shapeWarnings(
   const readings = warnings.map(readingOf);
   const needs = (key: keyof Says) => readings.some(({ says }) => says?.[key]);
 
-  const edges = needs("link") ? await store.getEdges({ type: "link" }) : [];
+  const edges = needs("link") || needs("wholeGraph") ? await store.getEdges({ type: "link" }) : [];
   const linksFrom = new Map<string, SpandrelEdge[]>(needs("link") ? readings.map((r) => [r.warning.path, []]) : []);
   for (const e of edges) linksFrom.get(e.from)?.push(e);
   const everyPage = needs("wholeGraph") || needs("siblings") ? await store.getAllNodes() : [];
@@ -139,12 +139,13 @@ export async function shapeWarnings(
     const missing = [...new Set(paths)].filter((p) => !nodes.has(p));
     for (const [p, node] of await store.getNodes(missing)) nodes.set(p, node);
   };
-  // A page the graph does not hold has no metadata to check deny rules against.
   const levelOf = (path: string): AccessLevel => {
     const node = nodes.get(path);
-    return policy.resolveLevel(actor, path, node ? (node.frontmatter ?? {}) : null);
+    return node ? policy.resolveLevel(actor, path, node.frontmatter ?? {}) : policy.resolveUnknownPage(actor, path);
   };
   const can = (path: string, level: AccessLevel) => accessLevelAtLeast(levelOf(path), level);
+  const linkShown = (from: string, to: string, linkType?: string | null) =>
+    policy.shapeEdge({ from, to, type: "link", linkType: linkType ?? undefined }, levelOf(from), levelOf(pageOf(to))) !== null;
 
   const parents = new Map(everyPage.map((n) => [n.path, n.parent]));
   const besides = (path: string) => everyPage.filter((n) => n.path !== path && n.parent === parents.get(path));
@@ -159,7 +160,9 @@ export async function shapeWarnings(
     const paths = everyPage.map((n) => n.path);
     if (!paths.every((p) => accessLevelAtLeast(policy.resolveLevel(actor, p), "content"))) return false;
     await load(paths);
-    return paths.every((p) => can(p, "content"));
+    if (!paths.every((p) => can(p, "content"))) return false;
+    // A host's `shapeEdge` can still hide links between pages that are visible.
+    return edges.every((e) => !nodes.has(e.from) || !nodes.has(pageOf(e.to)) || linkShown(e.from, e.to, e.linkType));
   };
   const wholeGraph = needs("wholeGraph") && (await readsAll());
 
@@ -168,7 +171,7 @@ export async function shapeWarnings(
     const meant = (linksFrom.get(warning.path) ?? []).filter(
       (e) => (facts.linkType === null || e.linkType === facts.linkType) && (description === undefined || e.description === description),
     );
-    return meant.length > 0 && meant[which]((e) => can(pageOf(e.to), "exists"));
+    return meant.length > 0 && meant[which]((e) => linkShown(e.from, e.to, e.linkType));
   };
   const siblingsShown = ({ warning, facts, said }: Reading) => {
     if (!said.data.similarTo) return false;
@@ -181,10 +184,10 @@ export async function shapeWarnings(
 
   return readings
     .filter((r) => {
-      const { warning, says, said, pages } = r;
+      const { warning, says, facts, said, pages } = r;
       if (!says || !can(warning.path, "content")) return false;
       if (says.page && said.relatedPath === null) return false;
-      if (!pages.every((p) => can(p, says.page ?? "exists"))) return false;
+      if (!pages.every((p) => can(p, says.page ?? "exists") && linkShown(warning.path, p, facts.linkType))) return false;
       // A field that names the page settles which link is meant.
       if (says.link && pages.length === 0 && !linksShown(r, says.link)) return false;
       if (says.rules && !can(designOf(warning.path), "content")) return false;

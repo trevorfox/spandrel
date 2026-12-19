@@ -13,7 +13,7 @@ Findings now say how much they matter. Every warning type has one of three level
 - **Finding levels.** `mergeFindings`, `rankFindings`, `startHere`, `describeFinding`, `identityOf` and `findingType` sort findings by level and then by how many pages link to the page, join findings that are the same problem, pick the first few to work on, and explain each in plain words. Also in a module a browser can load: `spandrel/audit/levels.js`. Findings stored by earlier versions work too and keep the same identity. Spec: `specs/2026-12-19-finding-levels.md`.
 - **Fields on `ValidationWarning`.** Optional `subkind`, `relatedPath`, `linkType` and `data` (word counts, days, terms and similar), filled in by every check that has them. They appear in `audit --format json`, `graph.json` and MCP and REST warnings.
 - **`WARNING_TYPES` and `WARNING_SUBKINDS`.** The list of warning types and subkinds as values, so a consumer can test that it handles all of them.
-- **`shapeWarnings({ store, policy, actor }, warnings)`.** The warnings a reader may see, by the rule under Security below. For products that show warnings on their own pages. `AccessPolicy` gains `seesEverything(actor)`, and `resolveLevel` takes `null` for a page whose metadata is not known.
+- **`shapeWarnings({ store, policy, actor }, warnings)`.** The warnings a reader may see, by the rule under Security below. For products that show warnings on their own pages. It uses the rules of a subclass of `AccessPolicy` too. `AccessPolicy` gains `seesEverything(actor)` and `resolveUnknownPage(actor, path)`, and `resolveLevel` takes `null` for metadata that is not known.
 - **`countIncomingPages(edges)`.** How many pages link to each page: pages, not links, without a page's links to itself.
 
 ### Changed

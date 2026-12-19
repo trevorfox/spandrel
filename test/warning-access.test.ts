@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AccessPolicy } from "../src/access/policy.js";
-import type { AccessConfig, Policy } from "../src/access/types.js";
+import type { AccessConfig, AccessLevel, Actor, Policy } from "../src/access/types.js";
 import { shapeWarnings } from "../src/access/warnings.js";
 import { publish, stripPrivateNodes } from "../src/cli-publish.js";
 import { runAuditPass } from "../src/compiler/audit-pass.js";
@@ -171,6 +171,72 @@ describe("a page the graph does not hold", () => {
   });
 });
 
+// --- A host with its own rules ----------------------------------------------
+
+/** Limits by who asks. Like a host that keeps its rules outside `_access/config.yaml`. */
+class ByCaller extends AccessPolicy {
+  constructor(private readonly limits: Record<string, { level: AccessLevel; under?: string }>, config: AccessConfig | null = null) {
+    super(config);
+  }
+  override resolveLevel(who: Actor, path: string, metadata: Record<string, unknown> = {}): AccessLevel {
+    const limit = this.limits[who.id ?? ""];
+    if (!limit) return super.resolveLevel(who, path, metadata);
+    return !limit.under || path === limit.under || path.startsWith(`${limit.under}/`) ? limit.level : "none";
+  }
+}
+/** Limits by a field of the page. Reads it without asking whether there is metadata, as it always could. */
+class ByField extends AccessPolicy {
+  override resolveLevel(who: Actor, path: string, metadata: Record<string, unknown> = {}): AccessLevel {
+    if (who.id === "owner") return super.resolveLevel(who, path, metadata);
+    return metadata.staff === true ? "none" : super.resolveLevel(who, path, metadata);
+  }
+}
+const caller = (id: string): Actor => ({ tier: "identified", id });
+
+describe.each([["no config", null], ["a config that shows everything", only(["/**"])]])("a policy with its own resolveLevel and %s", (_, config) => {
+  const ask = (policy: AccessPolicy, who: Actor, warnings: ValidationWarning[]) => shapeWarnings({ store, policy, actor: who }, warnings);
+
+  it("limits by caller", async () => {
+    const policy = new ByCaller({ none: { level: "none" }, brief: { level: "description" }, shops: { level: "content", under: "/shops" } }, config);
+    expect(await ask(policy, caller("none"), every)).toEqual([]);
+    expect(await ask(policy, caller("brief"), every)).toEqual([]);
+    const shops = await ask(policy, caller("shops"), every);
+    expect(shops).toEqual(await seen(store, only(["/shops", "/shops/**"]), every));
+    expect(shops.length).toBeGreaterThan(5);
+    expect(await ask(policy, caller("anyone else"), every)).toEqual(every);
+  });
+
+  it("limits by a field of the page", async () => {
+    const policy = new ByField(config);
+    const staffOnly = new InMemoryGraphStore();
+    for (const n of await store.getAllNodes()) {
+      await staffOnly.setNode(n.path === "/shops/mill" ? { ...n, frontmatter: { ...n.frontmatter, staff: true } } : n);
+    }
+    await staffOnly.replaceEdges(await store.getEdges());
+    const ctx = { store: staffOnly, policy };
+    expect(await shapeWarnings({ ...ctx, actor: caller("owner") }, every)).toEqual(every);
+    const shown = await shapeWarnings({ ...ctx, actor: caller("visitor") }, every);
+    expect(JSON.stringify(shown)).not.toMatch(/shops\/mill|"Mill"/);
+    expect(shown.length).toBeGreaterThan(5);
+    // Nobody knows the fields of a page that could not be read.
+    expect(shown.filter((w) => ["invalid_frontmatter", "broken_link"].includes(w.type))).toEqual([]);
+  });
+});
+
+it("a policy with its own shapeEdge also decides which links a warning may name", async () => {
+  class NoUses extends AccessPolicy {
+    override shapeEdge(...args: Parameters<AccessPolicy["shapeEdge"]>) {
+      return args[0].linkType === "uses" ? null : super.shapeEdge(...args);
+    }
+  }
+  const links = every.filter((w) => w.type === "weak_edge_description" && w.relatedPath);
+  expect(links.map((w) => w.linkType)).toContain("uses");
+  const shown = await shapeWarnings({ store, policy: new NoUses(null), actor }, every);
+  expect(shown.filter((w) => w.linkType === "uses")).toEqual([]);
+  expect(shown.filter((w) => w.linkType === "owned-by").length).toBeGreaterThan(0);
+  expect(shown.filter((w) => w.type === "orphan_node")).toEqual([]);
+});
+
 // --- Every surface ---------------------------------------------------------
 
 /** Every fact about the hidden pages carries one of these words. */
@@ -208,8 +274,8 @@ function expectClean(warnings: ValidationWarning[]) {
   expect(warnings.map((w) => [w.path, kind(w), w.relatedPath])).toContainEqual(["/open/harbor", "weak_edge_description.tautologous", "/open/mill"]);
   expect(warnings.filter((w) => w.type === "orphan_node")).toEqual([]);
 }
-async function callTool(s: GraphStore, policy: AccessPolicy, name: string, args: Record<string, unknown>, rootDir?: string) {
-  const server = await createMcpServer({ store: s, policy, rootDir });
+async function callTool(s: GraphStore, policy: AccessPolicy, name: string, args: Record<string, unknown>, rootDir?: string, who?: Actor) {
+  const server = await createMcpServer({ store: s, policy, rootDir, ...(who && { actor: who }) });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1.0.0" });
   await Promise.all([server.connect(st), client.connect(ct)]);
@@ -258,6 +324,26 @@ describe("hidden pages stay out of the warnings of", () => {
     await graph(FILES, async (s) => {
       for (const args of [{}, { path: "/open" }]) expectClean(await callTool(s, policyOf(VISITOR), "validate", args));
       expect(await callTool(s, policyOf(["/**"]), "validate", {})).toEqual(await s.getWarnings());
+    });
+  });
+
+  it("the MCP validate tool, under a policy with its own resolveLevel", async () => {
+    await graph(FILES, async (s) => {
+      const byCaller = new ByCaller({ none: { level: "none" }, brief: { level: "description" }, open: { level: "content", under: "/open" } });
+      const validate = (policy: AccessPolicy, id: string) => callTool(s, policy, "validate", {}, undefined, caller(id));
+      expect(await validate(byCaller, "none")).toEqual([]);
+      expect(await validate(byCaller, "brief")).toEqual([]);
+      const open = (await validate(byCaller, "open")) as ValidationWarning[];
+      expect(JSON.stringify(open)).not.toMatch(/quill|vermilion/i);
+      expect(open.length).toBeGreaterThan(0);
+      expect(await validate(byCaller, "anyone else")).toEqual(await s.getWarnings());
+
+      for (const n of await s.getAllNodes()) if (SECRET.test(n.path)) n.frontmatter.staff = true;
+      const byField = new ByField(null);
+      expect(await validate(byField, "owner")).toEqual(await s.getWarnings());
+      const visitor = (await validate(byField, "visitor")) as ValidationWarning[];
+      expect(visitor.map((w) => [w.path, w.relatedPath])).toContainEqual(["/open/harbor", "/open/mill"]);
+      expect(JSON.stringify(visitor)).not.toMatch(/quill|zephyr/i);
     });
   });
 

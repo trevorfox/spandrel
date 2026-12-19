@@ -130,6 +130,7 @@ const findings = rankFindings(mergeFindings(shown), countIncomingPages(edges));
 - Pass the whole graph as `store`, not one already cut down for the reader. Edges are needed as well as pages.
 - Warnings stored by earlier versions, without fields, are safe to pass: the rule reads the message too, and leaves out a warning when it cannot tell what that names.
 - A type Spandrel does not have is left out, unless the reader may see everything. Check your own types yourself.
+- If you subclass `AccessPolicy` and override `resolveLevel` or `shapeEdge`, your rules are used for every warning. You do not have to do anything else. `seesEverything` is then false for everyone; override it as well if some readers have no limits and should also get your own types.
 - Show totals of the result, never of what went in: the difference tells a reader how much is hidden.
 
 ### REST wire surface
