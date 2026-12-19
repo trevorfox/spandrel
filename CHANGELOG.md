@@ -4,6 +4,10 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.17.1] — 2026-12-19
+
+Fewer false alarms in `spandrel audit` and `audit --judge`.
+
 ### Fixed
 
 - **Links in a page's text are no longer judged as if their author had described them.** For a link such as `[Billing](/services/billing)`, Spandrel sets the type (`mentions`) and uses the words of the link as its description. `weak_edge_description` then said that the description only repeats the page it links to, or is missing. On many graphs that was a large part of all findings; on Spandrel's own docs it was all 143 findings of this type. `unknown_link_type` and `underused_link_type` no longer report `mentions` either. A broken link in the text is still reported, and links declared in frontmatter are still judged, also with type `mentions`. `audit --judge` now checks those too.
