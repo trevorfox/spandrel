@@ -4,6 +4,8 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-19
+
 Fewer and more useful findings about old pages.
 
 ### Added
@@ -14,7 +16,6 @@ Fewer and more useful findings about old pages.
 ### Changed
 
 - **Age alone is reported once for the graph**, not for each page: "34 of 54 pages were not updated in 180 days", on the root page (`staleness.graph_age`). An old page can be perfectly right. The two rules that compare a page with others are unchanged: a year older than the pages around it, or many links to it while over a year old. `staleness.absolute` is no longer reported. It stays in `WARNING_SUBKINDS`, so findings you stored are still understood.
-
 
 ## [0.17.1] — 2026-12-19
 
@@ -381,7 +382,6 @@ This release also lands the three Phase A viewer deferrals from 0.5.0 (CSS speci
 - **No other breaking changes in 0.6.0.** Top-level imports, sub-path imports, REST/MCP wire surfaces, and storage contracts are unchanged from 0.5.0.
 
 ---
-
 
 ## [0.5.0] — 2026-05-03
 
