@@ -113,7 +113,7 @@ describe("runAuditPass", () => {
     expect(stub?.message.toLowerCase()).toContain("tbd");
   });
 
-  it("emits a staleness.absolute warning when `updated` is older than the threshold relative to `now`", async () => {
+  it("counts old pages once, on the root page, when `updated` is older than the threshold relative to `now`", async () => {
     const node = makeNode({
       path: "/old-doc",
       name: "Old Doc",
@@ -129,10 +129,10 @@ describe("runAuditPass", () => {
 
     const warnings = await store.getWarnings();
     const staleness = warnings.find(
-      (w) => w.type === "staleness" && w.message.includes("absolute"),
+      (w) => w.type === "staleness",
     );
-    expect(staleness).toBeDefined();
-    expect(staleness?.message).toContain("[staleness.absolute]");
+    expect(staleness?.path).toBe("/");
+    expect(staleness?.message).toContain("[staleness.graph_age] 1 of 1 page was");
   });
 
   it("produces zero audit warnings for a clean node", async () => {

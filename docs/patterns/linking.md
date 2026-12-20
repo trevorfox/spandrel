@@ -67,11 +67,23 @@ types:
     description: Target shapes the design of source without being a hard dependency.
 ```
 
-The YAML key is the canonical stem — it's what frontmatter `links[].type` values reference. Each entry has a single optional field, `description`. Type names should be self-explanatory; descriptions are an offering to authors, not a requirement.
+The YAML key is the canonical stem — it's what frontmatter `links[].type` values reference. Each entry has two optional fields, `description` and `follow_changes`. Type names should be self-explanatory; descriptions are an offering to authors, not a requirement.
 
 **The registry is an authoring artifact.** Its purposes: compile-time governance (`enforce`, `min_uses`), author-side discoverability (one place to scan the graph's vocabulary), and definitions for graph-local jargon. **It is not pushed into agent context** — agents see edge-level `type` (the label) and `description` (per-edge prose) only, and that is the entire semantic surface they need.
 
 Plain-English types whose meaning is self-evident — `owns`, `depends-on`, `relates-to`, `mentions`, `supersedes` — don't need declaration. Declare the ones whose meaning is specific to your graph.
+
+### Saying which links follow changes
+
+`spandrel audit` reports a page when a page it links to changed at least 30 days later, because what it says may then be out of date. For some link types that does not matter: a change on a person's page says nothing about the pages they lead. Say so on the type:
+
+```yaml
+types:
+  led-by:
+    follow_changes: false
+```
+
+`authored-by`, `owned-by` and `supersedes` are not followed unless you set `follow_changes: true`. Every other type is.
 
 ### Opting into governance with `enforce` and `min_uses`
 

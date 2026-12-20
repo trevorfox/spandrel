@@ -30,7 +30,8 @@ Cheap, pure detection functions. Three principles:
 | `detectMissingEdgeDescription` | Typed link has null/empty/whitespace description and type is not self-evident | self-evident allowlist: `["child-of", "part-of"]` |
 | `detectTautologousEdgeDescription` | Link description equals the link type or the target path stem | exact equality (case-insensitive) |
 | `detectThinEdgeDescription` | Single-word description on a typed non-`mentions` edge | ≤ 1 word after trim |
-| `detectAbsoluteStaleness` | Node hasn't been updated in N days | > 180 days |
+| `detectAbsoluteStaleness` | Node hasn't been updated in N days; counted once for the graph | > 180 days |
+| `detectNewerLinkedPages` | A page this one links to was updated later | ≥ 30 days later |
 | `detectDifferentialStaleness` | Node updated long before median neighbor | > 365 days gap |
 | `detectHighFanInLowFreshness` | Heavily-referenced node hasn't been touched | in-degree ≥ 5, age > 365 days |
 
@@ -38,7 +39,14 @@ Edge-level detectors, like the edge judge, see only links an author declared. Th
 
 Edge-level detectors all emit the same `weak_edge_description` finding kind; the specific failure mode (`missing`, `tautologous`, `thin`) lives in `detail.subkind` and is reflected in the finding message. One kind covers all three to keep the warning vocabulary small.
 
-The three staleness detectors share a single `Finding.kind = "staleness"` with `detail.subkind` distinguishing `absolute` / `differential` / `high_fanin` (G2 pattern). Freshness inputs (`updated`, `inDegree`, `neighborUpdates`, `now`) are optional on `NodeAuditInput`; detectors silently skip when their required inputs are absent.
+The staleness detectors share a single `Finding.kind = "staleness"`; `detail.subkind` tells them apart (G2 pattern). They need only `updated` on the nodes, from git or any other source. Without dates they stay silent.
+
+- **Age alone is counted once**, as `graph_age` on the root page, out of the pages that have a date. Half of a real graph can be older than 180 days and still be right, so a finding for each page hides the others. `detectAbsoluteStaleness` does the counting; `auditNode` does not call it.
+- **`linked_newer` waits 30 days.** A change within a month is usually part of the same work. On a made-up graph of 200 pages that were all edited within a month, 7 days would report 95 pages and 30 days none. Waiting longer changes little.
+- **At most 5 findings from one page.** A page that more pages than that link to is a common one, such as a glossary, and its changes rarely concern each of them. The limit counts links, not dates, so findings do not come and go with other pages' edits.
+- **Which link types count** is for the graph to say: `follow_changes` in `_links/config.yaml`, read through `src/links/follow.ts`. Unknown types count, because leaving one out would hide findings without a sign.
+- **Told once.** A page that is a year behind its surroundings (`differential`) gets no `linked_newer`.
+- **Identity leaves out the linked page**, because another can become the newest.
 
 ## Prioritization (WS-C2)
 
@@ -75,7 +83,7 @@ Defaults (`DEFAULT_WEIGHTS`):
 Decisions:
 
 - **The level is a property of the kind of finding**, in one table. A model never rates importance: the same problem would get different ratings on different days, and no one could argue with the rule.
-- **Facts come from fields, never from new message patterns.** Warnings carry `subkind`, `relatedPath`, `linkType` and `data`. `READERS` in `levels.ts` reads the same facts from the messages of findings stored before the fields existed. It is closed: a new warning sets its fields.
+- **Facts come from fields, never from new message patterns.** Warnings carry `subkind`, `relatedPath`, `linkType` and `data`. `READERS` in `levels.ts` reads the same facts from the messages of findings stored before the fields existed. A new warning sets its fields; it needs an entry there only so that `shapeWarnings` can check its message against them.
 - **Identity does not depend on whether the fields are there.** Products store it. Where an old message did not name the linked page (a description that repeats its link, a link type that is not allowed), identity leaves that page out although the field has it.
 - **Links are counted one way for ranking**, `countIncomingPages`: pages, not links, without links to itself. The audit pass and `--priority` still count every link, because their thresholds, messages and JSON depend on it.
 - **No Node imports**, so a web page can use the same rules as the command line.

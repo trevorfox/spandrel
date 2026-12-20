@@ -116,9 +116,9 @@ export const FINDING_TYPES = {
   },
   stale: {
     level: "polish",
-    label: "Pages not updated for long",
-    why: "The page may no longer be true.",
-    fix: "Read the page and update what has changed.",
+    label: "Pages that may be out of date",
+    why: "Old text can still be right, but it may no longer be true.",
+    fix: "Read the page again and update what has changed.",
   },
   structure: {
     level: "polish",
@@ -288,6 +288,15 @@ const READERS: Record<string, Reader> = {
   stub_marker: read(/^Body contains stub markers: (.+) \(subkind: /, ([terms]) => ({ data: { terms: terms.split(", ") } })),
   thin_body: wordCount,
   overlong_body: wordCount,
+  // These two have always had fields. They are read here too because
+  // `shapeWarnings` checks what a message says against what its fields say.
+  "staleness.graph_age": read(/^(\d+) of (\d+) pages? (?:was|were) not updated in (\d+) days /, ([n, total, days]) => ({
+    data: { pageCount: Number(n), pageTotal: Number(total), days: Number(days) },
+  })),
+  "staleness.linked_newer": read(
+    /^(?:"(.+?)" link|Link) to "(.*)" \((\/.*)\): that page was updated (\d+) days after this one(?:, and (\d+) other linked pages? (?:was|were) too)? \(subkind: linked_newer\)$/,
+    ([linkType, relatedName, relatedPath, days, others]) => ({ linkType, relatedPath, data: { days: Number(days), relatedName, ...(others && { others: Number(others) }) } }),
+  ),
   "staleness.absolute": read(/^Not updated in (\d+) days /, ([days]) => ({ data: { days: Number(days) } })),
   "staleness.differential": read(/^Last updated (\d+) days before /, ([days]) => ({ data: { days: Number(days) } })),
   "staleness.high_fanin": read(/\((\d+) refs\) not updated in (\d+) days /, ([links, days]) => ({
@@ -509,6 +518,21 @@ const WORDS: Record<string, Words> = {
       return `${count(linkCount, "link")} point${linkCount === 1 ? "s" : ""} to this page, and it was not updated in ${age}.`;
     },
   },
+  "staleness.graph_age": {
+    title: "Share of old pages",
+    detail: ({ data: { pageCount: n, pageTotal, days } }) =>
+      n !== undefined && pageTotal !== undefined && days !== undefined
+        ? `${n} of ${count(pageTotal, "page")} ${n === 1 ? "was" : "were"} not updated in ${count(days, "day")}.`
+        : undefined,
+  },
+  "staleness.linked_newer": {
+    title: "A linked page changed later",
+    detail: ({ relatedPath, data: { days, relatedName, others } }) => {
+      const page = relatedName ?? relatedPath;
+      if (!page || days === undefined) return undefined;
+      return `${page} changed ${count(days, "day")} after this page did.${others ? ` ${count(others, "other linked page")} also changed later.` : ""}`;
+    },
+  },
   missing_index: {
     title: "Folder has no page of its own",
     detail: always("This folder has no index.md, so it has no description of its own."),
@@ -592,6 +616,8 @@ function headlineFor(type: FindingType, title: string, { subkind, linkType, rela
         return `{a}: ${linkType ? `“${linkType}” ` : ""}link to {b} looks wrong`;
       case "wrong_description":
         return "{a}: description of the link to {b} does not match that page";
+      case "stale":
+        return "{a}: linked page {b} changed later";
       case "vague_link_description":
         return `{a}: ${subkind === "missing" ? "no" : "vague"} description on the link to {b}`;
     }
@@ -614,6 +640,7 @@ const isSymmetric = (type: FindingType, relatedPath: string | null) =>
  */
 function identityPage(f: FindingInput, type: FindingType, { subkind, relatedPath }: FindingFacts): string | null {
   if (f.type === "disallowed_link_type") return null;
+  if (type === "stale") return null; // The newest linked page, which another can become.
   if (type === "vague_link_description" && (subkind === "tautologous" || !relatedPath?.startsWith("/"))) return null;
   return relatedPath;
 }
@@ -638,6 +665,9 @@ function identityFrom(f: FindingInput, type: FindingType, facts: FindingFacts): 
     rule = [f.type, textOf(f.message)];
   } else if (type === "missing_text" || type === "page_length") {
     rule = [f.type, ""];
+  } else if (type === "stale" && (facts.subkind === "graph_age" || facts.subkind === "linked_newer")) {
+    // The older rules share one identity. These say something else about the page.
+    rule = [f.type, facts.subkind];
   }
   return JSON.stringify([type, ...pages, ...rule]);
 }

@@ -83,7 +83,7 @@ The [compiler](/architecture/compiler) also runs an audit pass that flags low-si
 - **weak_edge_description** — edge has no description, or its description restates the target path / link type, or is a single word. Sub-code in message (`missing` / `tautologous` / `thin`).
 - **stub_marker** — body contains `TBD` / `TODO` / `WIP` / `(auto-generated stub)` / `[placeholder]`.
 - **thin_body** / **overlong_body** — body word count below or above the threshold.
-- **staleness** — git `updated` is old (absolute), well behind sibling neighbors (differential), or stale on a heavily-referenced hub (high_fanin). Sub-code in message.
+- **staleness** — a linked page changed later (linked_newer), `updated` is well behind sibling neighbors (differential), or old on a heavily-referenced hub (high_fanin). Age alone is counted once, on the root page (graph_age). Sub-code in message.
 
 `spandrel compile` and `spandrel audit` list warnings by [level](/architecture/compiler): what could make an agent answer wrongly first, then what it could miss, then polish. Start at the top.
 

@@ -13,7 +13,7 @@
  */
 
 import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
-import type { EdgeAuditInput, Finding, NodeAuditInput } from "./types.js";
+import type { EdgeAuditInput, Finding, LinkedPage, NodeAuditInput } from "./types.js";
 
 const VAGUE_WORDS = [
   "various",
@@ -588,17 +588,17 @@ export function detectOverlongBody(
 /**
  * Freshness heuristics — staleness signals based on git metadata.
  *
- * Three detectors share a single `staleness` Finding kind (G2 pattern, matches
+ * Four detectors share a single `staleness` Finding kind (G2 pattern, matches
  * WS-A1's `weak_edge_description`). The conceptual issue is the same — "this
  * node may be out of date" — so they collapse to one kind with a `subkind` in
- * `detail` (`absolute` / `differential` / `high_fanin`).
+ * `detail` (`absolute` / `differential` / `linked_newer` / `high_fanin`).
  *
  * Inputs come from `addGitMetadata` in the compiler (`created`, `updated` as
  * ISO-ish strings from simple-git) plus caller-computed `inDegree` and
  * `neighborUpdates`. `now` is injected as a parameter so detectors stay pure
  * and tests stay deterministic — this module never calls `new Date()`.
  *
- * All three detectors silently return `null` when required inputs are absent
+ * All of them silently return `null` when required inputs are absent
  * or unparseable. Bad timestamps (e.g. malformed strings) are treated as
  * "no signal" rather than thrown — staleness is advisory, never load-bearing.
  *
@@ -621,10 +621,16 @@ function parseTimestamp(ts: string | null | undefined): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+/** From this age on, a page counts as old in `staleness.graph_age`. */
+export const OLD_PAGE_DAYS = 180;
+
 /**
  * Absolute staleness: node hasn't been updated in `thresholdDays` days
  * relative to `now`. The crudest freshness check — pure age, ignoring
  * structure.
+ *
+ * `auditNode` does not call this: age alone is counted once for the graph, by
+ * the audit pass.
  *
  * Defaults to 180 days: roughly a quarter-pair. Long enough that an active
  * doc won't trip it, short enough that an abandoned doc does. The threshold
@@ -638,7 +644,7 @@ function parseTimestamp(ts: string | null | undefined): number | null {
 export function detectAbsoluteStaleness(
   updated: string | null | undefined,
   now: string,
-  thresholdDays = 180,
+  thresholdDays = OLD_PAGE_DAYS,
 ): Finding | null {
   const updatedMs = parseTimestamp(updated);
   const nowMs = parseTimestamp(now);
@@ -720,6 +726,49 @@ export function detectDifferentialStaleness(
       neighborCount: neighborMs.length,
     },
     data: { days: Math.floor(gapDays) },
+  };
+}
+
+/** A change within a month is usually part of the same work. */
+export const LINKED_NEWER_DAYS = 30;
+
+/**
+ * Newer linked pages: a page this one links to was updated at least
+ * `thresholdDays` after it, so what this page says about that one may be out of
+ * date. One finding for the page, naming the newest, however many there are:
+ * the work is the same, to read this page again.
+ *
+ * Inclusive at the threshold ("at least").
+ */
+export function detectNewerLinkedPages(
+  updated: string | null | undefined,
+  linkedPages: LinkedPage[],
+  thresholdDays = LINKED_NEWER_DAYS,
+): Finding | null {
+  const updatedMs = parseTimestamp(updated);
+  if (updatedMs === null) return null;
+
+  const newer = new Map<string, { page: LinkedPage; days: number; ms: number }>();
+  for (const page of linkedPages) {
+    const ms = parseTimestamp(page.updated);
+    if (ms === null || newer.has(page.path)) continue;
+    const days = (ms - updatedMs) / MS_PER_DAY;
+    if (days >= thresholdDays) newer.set(page.path, { page, days: Math.floor(days), ms });
+  }
+  const [first, ...rest] = [...newer.values()].sort((a, b) => b.ms - a.ms || (a.page.path < b.page.path ? -1 : 1));
+  if (!first) return null;
+
+  const { page, days } = first;
+  const others = rest.length;
+  const also = others === 0 ? "" : `, and ${others} other linked page${others === 1 ? " was" : "s were"} too`;
+  return {
+    kind: "staleness",
+    severity: "advisory",
+    message: `${page.linkType ? `"${page.linkType}" link` : "Link"} to "${page.name}" (${page.path}): that page was updated ${days} days after this one${also} (subkind: linked_newer)`,
+    detail: { subkind: "linked_newer", to: page.path, gapDays: days, thresholdDays, others },
+    relatedPath: page.path,
+    ...(page.linkType && { linkType: page.linkType }),
+    data: { days, relatedName: page.name, ...(others > 0 && { others }) },
   };
 }
 
@@ -898,10 +947,8 @@ export function auditNode(input: NodeAuditInput): Finding[] {
   // Kept as a clearly-delimited block at the end of the function so
   // parallel-workstream rebases have a clean three-way merge.
 
-  if (input.updated !== undefined && input.updated !== null && input.now) {
-    const absFinding = detectAbsoluteStaleness(input.updated, input.now);
-    if (absFinding) findings.push(absFinding);
-  }
+  // Age alone is not a finding for a page: an old page can be perfectly right.
+  // The audit pass counts old pages once for the whole graph.
 
   if (
     input.updated !== undefined &&
@@ -914,6 +961,13 @@ export function auditNode(input: NodeAuditInput): Finding[] {
       input.neighborUpdates,
     );
     if (diffFinding) findings.push(diffFinding);
+  }
+
+  // A page a year behind its surroundings is also behind what it links to.
+  // That is the same news, so it is told once.
+  if (input.linkedPages && !findings.some((f) => f.detail?.subkind === "differential")) {
+    const linkedFinding = detectNewerLinkedPages(input.updated, input.linkedPages);
+    if (linkedFinding) findings.push(linkedFinding);
   }
 
   if (

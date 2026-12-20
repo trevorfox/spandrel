@@ -52,12 +52,16 @@ export function loadLinksConfig(rootDir: string): LinkRegistry {
   if (typesField && typeof typesField === "object" && !Array.isArray(typesField)) {
     for (const [stem, entry] of Object.entries(typesField as Record<string, unknown>)) {
       if (typeof stem !== "string" || stem.length === 0) continue;
-      const description =
+      const { description, follow_changes: follow } =
         entry && typeof entry === "object" && !Array.isArray(entry)
-          ? (entry as Record<string, unknown>).description
-          : undefined;
+          ? (entry as Record<string, unknown>)
+          : {};
+      if (follow !== undefined && follow !== null && typeof follow !== "boolean") {
+        console.error(`[spandrel] follow_changes for "${stem}" in ${configPath} must be true or false; it is ignored.`);
+      }
       types.set(stem, {
         description: typeof description === "string" ? description : undefined,
+        ...(typeof follow === "boolean" && { followChanges: follow }),
       });
     }
   }

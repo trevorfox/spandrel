@@ -8,6 +8,8 @@
  */
 export interface LinkTypeEntry {
   description?: string;
+  /** `follow_changes` in the file. Absent when it is not set. See `follow.ts`. */
+  followChanges?: boolean;
 }
 
 /**

@@ -26,13 +26,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { GraphStore } from "../storage/graph-store.js";
-import type { ValidationWarning } from "./types.js";
+import type { LinkTypeInfo, SpandrelNode, ValidationWarning } from "./types.js";
 import type { WarningSubkind } from "./warning-types.js";
-import { auditNode } from "../audit/heuristics.js";
+import { auditNode, detectAbsoluteStaleness, OLD_PAGE_DAYS } from "../audit/heuristics.js";
+import { followsChanges } from "../links/follow.js";
 import { isInlineLink } from "../links/inline.js";
 import type {
   EdgeAuditInput,
   Finding,
+  LinkedPage,
   NodeAuditInput,
 } from "../audit/types.js";
 
@@ -99,6 +101,58 @@ function formatFindingMessage(finding: Finding): string {
   const prefix =
     typeof subkind === "string" ? `[${finding.kind}.${subkind}]` : `[${finding.kind}]`;
   return `${prefix} ${finding.message}`;
+}
+
+/**
+ * A page that more pages than this link to is a common one, such as a glossary
+ * or a person. Its changes rarely concern each of them, and one edit would
+ * report them all. So one page causes at most this many findings. It counts
+ * links, not dates, so a finding does not come and go with other pages' edits.
+ */
+const MAX_FOLLOWERS = 5;
+
+/**
+ * For each page, the pages it links to whose changes may concern it. Left out:
+ * links in the text, link types that are not followed, common pages, and the
+ * page's own parent and children, which it lists rather than builds on.
+ */
+function followedPages(
+  declaredLinks: Map<string, EdgeAuditInput[]>,
+  nodes: Map<string, SpandrelNode>,
+  linkTypes: ReadonlyMap<string, LinkTypeInfo>,
+): Map<string, LinkedPage[]> {
+  const followed = new Map<string, LinkedPage[]>();
+  const followers = new Map<string, number>();
+  for (const [from, links] of declaredLinks) {
+    const source = nodes.get(from);
+    if (!source || source.kind === "document") continue;
+    const pages = new Map<string, LinkedPage>();
+    for (const link of links) {
+      if (!followsChanges(link.type, linkTypes)) continue;
+      const to = nodes.get(link.to.split("#", 1)[0]);
+      if (!to || to === source || pages.has(to.path) || to.path === source.parent || to.parent === from) continue;
+      pages.set(to.path, { path: to.path, name: to.name, updated: to.updated, ...(link.type && { linkType: link.type }) });
+    }
+    for (const path of pages.keys()) followers.set(path, (followers.get(path) ?? 0) + 1);
+    followed.set(from, [...pages.values()]);
+  }
+  for (const [from, pages] of followed) followed.set(from, pages.filter((p) => followers.get(p.path)! <= MAX_FOLLOWERS));
+  return followed;
+}
+
+/** How many pages are old, as one finding on the root page. Null when none is. */
+function graphAge(nodes: SpandrelNode[], now: string): ValidationWarning | null {
+  const dated = nodes.filter((n) => n.kind !== "document" && n.updated && !Number.isNaN(Date.parse(n.updated)));
+  const old = dated.filter((n) => detectAbsoluteStaleness(n.updated, now) !== null).length;
+  if (old === 0) return null;
+  const pages = `${old} of ${dated.length} page${dated.length === 1 ? "" : "s"}`;
+  return {
+    path: "/",
+    type: "staleness",
+    subkind: "graph_age",
+    data: { pageCount: old, pageTotal: dated.length, days: OLD_PAGE_DAYS },
+    message: `[staleness.graph_age] ${pages} ${old === 1 ? "was" : "were"} not updated in ${OLD_PAGE_DAYS} days (subkind: graph_age)`,
+  };
 }
 
 /**
@@ -174,7 +228,11 @@ export async function runAuditPass(
     if (!isInlineLink(edge, nodesByPath.get(edge.from))) add(declaredLinks, edge.from, link);
   }
 
+  const linkedPages = followedPages(declaredLinks, nodesByPath, await store.getLinkTypes());
+
   const auditWarnings: ValidationWarning[] = [];
+  const age = graphAge(allNodes, referenceNow);
+  if (age) auditWarnings.push(age);
 
   for (const node of allNodes) {
     // Skip companion documents (DESIGN.md, SKILL.md, etc.) — they have
@@ -242,6 +300,7 @@ export async function runAuditPass(
       depth: node.depth,
       nodeType: node.nodeType,
       neighborUpdates,
+      linkedPages: linkedPages.get(node.path),
       now: referenceNow,
     };
 

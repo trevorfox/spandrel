@@ -62,6 +62,8 @@ describe("the fields on a warning", () => {
     ["overlong_body", { path: "/shops/station", data: { wordCount: 3100 } }],
     ["staleness.absolute", { data: { days: 800 } }],
     ["staleness.differential", { data: { days: 790 } }],
+    ["staleness.graph_age", { path: "/", data: { pageCount: 2, pageTotal: 6, days: 180 } }],
+    ["staleness.linked_newer", { path: "/notes/odd", relatedPath: "/shops", linkType: "rhymes-with", data: { days: 80, relatedName: "Shops" } }],
     ["staleness.high_fanin", { path: "/shops/mill", data: { days: 800, linkCount: 7 } }],
     ["missing_required_link", { linkType: "owned-by" }],
     ["disallowed_link_type", { relatedPath: "/shops", linkType: "rhymes-with" }],

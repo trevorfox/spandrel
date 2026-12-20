@@ -72,7 +72,10 @@ const BY_TYPE = {
 const BY_SUBKIND: Record<string, Says> = {
   "content_conflict.judged_frontmatter": OWN_PAGE,
   "staleness.differential": WHOLE_GRAPH,
+  "staleness.graph_age": WHOLE_GRAPH,
   "staleness.high_fanin": WHOLE_GRAPH,
+  // It names one page, says when that changed, and counts the others.
+  "staleness.linked_newer": { ...OTHER_PAGE, ...WHOLE_GRAPH },
   "weak_description.toc_overlap": WHOLE_GRAPH,
   "weak_description.judged_contents_list": WHOLE_GRAPH,
   "weak_description.judged_indistinct": { siblings: true },
