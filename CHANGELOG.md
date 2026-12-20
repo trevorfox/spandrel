@@ -4,6 +4,10 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-19
+
+A security release.
+
 ### Security
 
 **Upgrade if you compile, edit, move or validate pages that someone else wrote.** There is no setting that avoids the first problem in older versions.
