@@ -61,6 +61,7 @@ const FILES: Record<string, string> = {
   "notes/broken.md": page(`name: Broken\ndescription: ${CLEAR}\nlinks:\n  - to: /gone\n    type: uses\n    description: The page that used to hold the price list`),
   "notes/odd.md": page(`name: Odd\ndescription: ${CLEAR}\nlinks:\n  - to: /shops\n    type: rhymes-with\n    description: Both names end in the same sound`),
   "notes/garbled.md": "---\nname: [unclosed\n---\n\nText\n",
+  "notes/mixed.md": page(`name: Mixed\ndescription: ${CLEAR}\nauthor: [Ana, Bo]\nlinks:\n  - to: 5`),
   "notes/huge.md": "x".repeat(MAX_FILE_SIZE_BYTES + 1),
   // Heuristics
   "shops/index.md": page(`name: Shops\ndescription: Shops — harbor, mill, and station`, `${words(60)} harbor mill station`),

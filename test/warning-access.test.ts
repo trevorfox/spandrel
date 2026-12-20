@@ -39,7 +39,7 @@ beforeAll(async () => {
   store = new InMemoryGraphStore();
   await withBakery(async (bakery) => {
     // Compiled twice in one process, a page with broken YAML gets in; it must not.
-    const unread = new Set(every.filter((w) => w.type === "invalid_frontmatter").map((w) => w.path));
+    const unread = new Set(every.filter((w) => w.type === "invalid_frontmatter" && !w.subkind).map((w) => w.path));
     for (const n of await bakery.getAllNodes()) if (!unread.has(n.path)) await store.setNode(n);
     await store.replaceEdges(await bakery.getEdges());
   });
@@ -59,7 +59,7 @@ async function left(forms: ValidationWarning[], visible: (w: ValidationWarning, 
  */
 const OWN_PAGE = [
   "companion_file_lowercase", "compile_timeout", "content_conflict.judged_frontmatter", "file_too_large",
-  "invalid_frontmatter", "invalid_graph_schema", "missing_description", "missing_index", "missing_name", "overlong_body",
+  "invalid_frontmatter", "invalid_frontmatter.ignored_fields", "invalid_graph_schema", "missing_description", "missing_index", "missing_name", "overlong_body",
   "staleness.absolute", "stub_marker.author_todo", "stub_marker.framework_scaffold",
   "stub_marker.template_placeholder", "thin_body", "weak_description.judged_body_mismatch",
   "weak_description.judged_no_claim", "weak_description.judged_no_purpose", "weak_description.judged_topic_label",
@@ -160,7 +160,7 @@ describe("a warning that does not say which page it is about", () => {
 describe("a page the graph does not hold", () => {
   // Its file could not be read, so nobody knows whether a deny rule covers it.
   const deny = { where: { status: ["private"] } };
-  const garbled = () => every.filter((w) => w.type === "invalid_frontmatter");
+  const garbled = () => every.filter((w) => w.type === "invalid_frontmatter" && !w.subkind);
 
   it("is treated as denied by a role with a deny rule", async () => {
     expect(garbled()).toHaveLength(1);
@@ -219,7 +219,7 @@ describe.each([["no config", null], ["a config that shows everything", only(["/*
     expect(JSON.stringify(shown)).not.toMatch(/shops\/mill|"Mill"/);
     expect(shown.length).toBeGreaterThan(5);
     // Nobody knows the fields of a page that could not be read.
-    expect(shown.filter((w) => ["invalid_frontmatter", "broken_link"].includes(w.type))).toEqual([]);
+    expect(shown.filter((w) => ["invalid_frontmatter", "broken_link"].includes(kind(w)))).toEqual([]);
   });
 });
 

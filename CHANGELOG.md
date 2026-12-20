@@ -4,6 +4,20 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Security
+
+**Upgrade if you compile, edit, move or validate pages that someone else wrote.** There is no setting that avoids the first problem in older versions.
+
+- **A page could run code on the machine that read it.** A page whose first line is `---js` or `---javascript` had its header run as JavaScript by `compile`, `dev`, `mcp`, `publish`, `audit`, `mv`, `rm`, `validate-plugin` and the write tools. Now only YAML and JSON headers are read. Any other kind is never run: the page is left out, with an `invalid_frontmatter` warning. All versions up to 0.18.0 are affected.
+- **A page with a garbled header could be shown to readers it was hidden from.** With a header such as `status:private` (no space after the colon), the page was served without any fields, so a `deny` rule on `status` did not hide it. Such a page is now left out, with an `invalid_frontmatter` warning. If the first line of a page is meant as a divider, put an empty line above it.
+- **A `deny` rule now also hides a page whose field it cannot compare**, such as `status: { is: private }`. It also matches dates and numbers however they are written: a rule for `"2026-05-01"` hides a page with `2026-05-01`.
+- **One page could stop or hang the whole graph**, for example with aliases that repeat each other, a value that holds itself, thousands of blank lines or `[`, or a pattern in `DESIGN.md` that never ends. Such a page is now read quickly, or left out and reported. A `schema:` with `$async` ended the process; it is now reported.
+
+### Fixed
+
+- **A link whose `to` is a number, empty or a list no longer stops the compile.** The link is left out and reported on its page. The same goes for a list or mapping in `name`, `description`, `author` or a link's `type`, and for a page file that cannot be opened. The new warning is `invalid_frontmatter` with subkind `ignored_fields`; the page itself stays in the graph. An `author` that is a list was passed on as a list before; it is now left out of `author` and stays in the frontmatter.
+- **Numbers and dates in `name`, `description` and `author` are read as text.** `name: 2026` stopped the audit in some cases.
+
 ## [0.18.0] — 2026-12-19
 
 Fewer and more useful findings about old pages.

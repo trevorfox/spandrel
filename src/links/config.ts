@@ -1,11 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import type { LinkRegistry, LinkTypeEntry } from "./types.js";
 import { EMPTY_LINK_REGISTRY } from "./types.js";
-
-const require = createRequire(import.meta.url);
-const yaml = require("js-yaml");
+import { loadYaml } from "../safe-data.js";
 
 /**
  * Load `_links/config.yaml` from a knowledge-repo root. Returns an empty
@@ -26,7 +23,7 @@ export function loadLinksConfig(rootDir: string): LinkRegistry {
 
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = loadYaml(raw);
   } catch (err) {
     console.error(`[spandrel] malformed YAML in ${configPath}:`, err);
     return cloneEmpty();

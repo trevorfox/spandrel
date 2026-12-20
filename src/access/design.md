@@ -65,7 +65,7 @@ policies:
     operations: [read]
 ```
 
-Each policy is a `(role, path-glob) → (level, operations, deny?)` rule. Path globs support exact match (`/foo`), subtree match (`/foo/**`), and full graph (`/**`). Deny rules filter out nodes whose frontmatter contains specific values:
+Each policy is a `(role, path-glob) → (level, operations, deny?)` rule. Path globs support exact match (`/foo`), subtree match (`/foo/**`), and full graph (`/**`). Deny rules filter out nodes whose frontmatter contains specific values. A value that cannot be compared, such as a mapping where the rule expects a word, counts as denied: a mistake on a page must not show it to more readers. Dates and numbers match however they are written.
 
 ```yaml
 policies:

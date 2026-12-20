@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import matter from "gray-matter";
 import type {
   SpandrelNode,
   SpandrelEdge,
@@ -11,11 +10,12 @@ import type {
 import type { GraphStore } from "../storage/graph-store.js";
 import { InMemoryGraphStore } from "../storage/in-memory-graph-store.js";
 import { matchCompanionFile, isCompanionFile } from "./companion-files.js";
-import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
+import { INLINE_MENTION_LINK_TYPE, linksInText } from "../links/inline.js";
+import { readDeclaredLinks, textIn } from "../links/declared.js";
+import { parsePage, type PageFile } from "../page-file.js";
+import { UnsafeDataError } from "../safe-data.js";
 import { loadLinksConfig } from "../links/config.js";
 import type { LinkRegistry } from "../links/types.js";
-
-const INLINE_LINK_RE = /\[([^\]]*)\]\(([^)]+)\)/g;
 
 /**
  * Strip fenced code blocks (```…```) and inline code spans (`…`) from
@@ -46,35 +46,48 @@ export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 export const COMPILE_TIMEOUT_MS = 30_000; // 30 seconds
 
 /**
- * Parse markdown frontmatter, surfacing YAML errors as warnings rather than
- * crashing the whole compile. A single malformed file (e.g. an unquoted
- * colon in a value) must not poison the rest of the graph.
- *
- * Returns `null` when the frontmatter fails to parse; the caller treats this
- * the same as the file_too_large / compile_timeout cases — skip the node,
- * record a warning, continue walking.
+ * Read and parse one page's file. Returns null when the page must be left out,
+ * with a warning that says why: one bad file must not stop the rest of the graph.
  */
-function safeParseMatter(
-  filePath: string,
-  raw: string,
-  nodePath: string,
-  warnings?: ValidationWarning[],
-): { data: Record<string, unknown>; content: string } | null {
-  try {
-    // The options turn off gray-matter's cache. With it, a file whose YAML
-    // failed once parses the next time, as a page with no metadata.
-    const parsed = matter(raw, {});
-    return { data: parsed.data, content: parsed.content };
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    const msg = `Skipping ${filePath}: malformed YAML frontmatter — ${reason}`;
-    if (warnings) {
-      warnings.push({ path: nodePath, type: "invalid_frontmatter", message: msg });
-    } else {
-      console.warn(`[spandrel] ${msg}`);
-    }
+function readPage(filePath: string, nodePath: string, warnings?: ValidationWarning[]): PageFile | null {
+  const skip = (type: ValidationWarning["type"], reason: string): null => {
+    const message = `Skipping ${filePath}: ${reason}`;
+    if (warnings) warnings.push({ path: nodePath, type, message });
+    else console.warn(`[spandrel] ${message}`);
     return null;
+  };
+
+  const startTime = Date.now();
+  let raw: string;
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.size > MAX_FILE_SIZE_BYTES) {
+      return skip("file_too_large", `file size ${stat.size} bytes exceeds ${MAX_FILE_SIZE_BYTES} byte limit`);
+    }
+    if (!stat.isFile()) return skip("invalid_frontmatter", "it is not a file");
+    raw = fs.readFileSync(filePath, "utf-8");
+  } catch (err) {
+    return skip("invalid_frontmatter", `it cannot be opened (${(err as NodeJS.ErrnoException).code ?? "unknown error"})`);
   }
+
+  let parsed: PageFile;
+  try {
+    parsed = parsePage(raw);
+  } catch (err) {
+    if (err instanceof UnsafeDataError) return skip("invalid_frontmatter", err.reason);
+    return skip("invalid_frontmatter", `malformed frontmatter — ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const elapsed = Date.now() - startTime;
+  if (elapsed > COMPILE_TIMEOUT_MS) return skip("compile_timeout", `compile took ${elapsed}ms, exceeded ${COMPILE_TIMEOUT_MS}ms limit`);
+  return parsed;
+}
+
+/** The fields of a page that are left out because their value is of a kind that cannot be used. */
+function fieldsLeftOut({ frontmatter, kind }: SpandrelNode): string[] {
+  const fields = ["name", "description", "author"].filter((f) => textIn(frontmatter[f]) === null);
+  if (kind !== undefined && (frontmatter.kind ?? kind) !== kind) fields.push("kind");
+  return [...fields.map((f) => `\`${f}\``), ...readDeclaredLinks(frontmatter.links).leftOut];
 }
 
 /**
@@ -353,40 +366,14 @@ function parseCompanionNode(
     );
   }
 
-  const stat = fs.statSync(filePath);
-  if (stat.size > MAX_FILE_SIZE_BYTES) {
-    if (warnings) {
-      warnings.push({
-        path: nodePath,
-        type: "file_too_large",
-        message: `Skipping ${filePath}: file size ${stat.size} bytes exceeds ${MAX_FILE_SIZE_BYTES} byte limit`,
-      });
-    }
-    return null;
-  }
-
-  const startTime = Date.now();
-  const raw = fs.readFileSync(filePath, "utf-8");
-  const parsed = safeParseMatter(filePath, raw, nodePath, warnings);
-  if (!parsed) return null;
-  const { data, content } = parsed;
-  const elapsed = Date.now() - startTime;
-
-  if (elapsed > COMPILE_TIMEOUT_MS) {
-    if (warnings) {
-      warnings.push({
-        path: nodePath,
-        type: "compile_timeout",
-        message: `Skipping ${filePath}: compile took ${elapsed}ms, exceeded ${COMPILE_TIMEOUT_MS}ms limit`,
-      });
-    }
-    return null;
-  }
+  const file = readPage(filePath, nodePath, warnings);
+  if (!file) return null;
+  const { data, content } = file;
 
   // Defaults: companion files are documents and non-navigable. Frontmatter
   // can override (`navigable: true` to surface in default child listings,
   // `kind: node` to treat as regular content — unusual but allowed).
-  const kind = (data.kind as "node" | "document") ?? "document";
+  const kind = data.kind === "node" ? "node" : "document";
   const navigable = data.navigable === undefined ? false : Boolean(data.navigable);
 
   // Default name: the canonical stem capitalized as a label, e.g.
@@ -397,8 +384,8 @@ function parseCompanionNode(
 
   return {
     path: nodePath,
-    name: (data.name as string) || fallbackName,
-    description: (data.description as string) || fallbackDescription,
+    name: textIn(data.name) ?? fallbackName,
+    description: textIn(data.description) ?? fallbackDescription,
     nodeType: "leaf",
     depth: nodePath === "/" ? 0 : nodePath.split("/").filter(Boolean).length,
     parent: parentNodePath,
@@ -407,7 +394,7 @@ function parseCompanionNode(
     frontmatter: data,
     created: null,
     updated: null,
-    author: (data.author as string) || null,
+    author: textIn(data.author) ?? null,
     kind,
     navigable,
   };
@@ -493,39 +480,15 @@ function parseLeafNode(
 ): SpandrelNode | null {
   const nodePath = leafFileToNodePath(rootDir, filePath);
 
-  const stat = fs.statSync(filePath);
-  if (stat.size > MAX_FILE_SIZE_BYTES) {
-    const msg = `Skipping ${filePath}: file size ${stat.size} bytes exceeds ${MAX_FILE_SIZE_BYTES} byte limit`;
-    if (warnings) {
-      warnings.push({ path: nodePath, type: "file_too_large", message: msg });
-    } else {
-      console.warn(`[spandrel] ${msg}`);
-    }
-    return null;
-  }
-
-  const startTime = Date.now();
-  const raw = fs.readFileSync(filePath, "utf-8");
-  const parsed = safeParseMatter(filePath, raw, nodePath, warnings);
-  if (!parsed) return null;
-  const { data, content } = parsed;
-  const elapsed = Date.now() - startTime;
-
-  if (elapsed > COMPILE_TIMEOUT_MS) {
-    const msg = `Skipping ${filePath}: compile took ${elapsed}ms, exceeded ${COMPILE_TIMEOUT_MS}ms limit`;
-    if (warnings) {
-      warnings.push({ path: nodePath, type: "compile_timeout", message: msg });
-    } else {
-      console.warn(`[spandrel] ${msg}`);
-    }
-    return null;
-  }
+  const file = readPage(filePath, nodePath, warnings);
+  if (!file) return null;
+  const { data, content } = file;
 
   const stem = path.basename(filePath, ".md");
   return {
     path: nodePath,
-    name: (data.name as string) || stem,
-    description: (data.description as string) || "",
+    name: textIn(data.name) ?? stem,
+    description: textIn(data.description) ?? "",
     nodeType: "leaf",
     depth: nodePath.split("/").filter(Boolean).length,
     parent: parentPath(nodePath),
@@ -534,7 +497,7 @@ function parseLeafNode(
     frontmatter: data,
     created: null,
     updated: null,
-    author: (data.author as string) || null,
+    author: textIn(data.author) ?? null,
   };
 }
 
@@ -559,39 +522,15 @@ function parseNode(
 ): SpandrelNode | null {
   const nodePath = dirToNodePath(rootDir, dir);
 
-  const stat = fs.statSync(indexPath);
-  if (stat.size > MAX_FILE_SIZE_BYTES) {
-    const msg = `Skipping ${indexPath}: file size ${stat.size} bytes exceeds ${MAX_FILE_SIZE_BYTES} byte limit`;
-    if (warnings) {
-      warnings.push({ path: nodePath, type: "file_too_large", message: msg });
-    } else {
-      console.warn(`[spandrel] ${msg}`);
-    }
-    return null;
-  }
-
-  const startTime = Date.now();
-  const raw = fs.readFileSync(indexPath, "utf-8");
-  const parsed = safeParseMatter(indexPath, raw, nodePath, warnings);
-  if (!parsed) return null;
-  const { data, content } = parsed;
-  const elapsed = Date.now() - startTime;
-
-  if (elapsed > COMPILE_TIMEOUT_MS) {
-    const msg = `Skipping ${indexPath}: compile took ${elapsed}ms, exceeded ${COMPILE_TIMEOUT_MS}ms limit`;
-    if (warnings) {
-      warnings.push({ path: nodePath, type: "compile_timeout", message: msg });
-    } else {
-      console.warn(`[spandrel] ${msg}`);
-    }
-    return null;
-  }
+  const file = readPage(indexPath, nodePath, warnings);
+  if (!file) return null;
+  const { data, content } = file;
 
   const subdirs = getContentSubdirs(dir);
   return {
     path: nodePath,
-    name: (data.name as string) || path.basename(dir),
-    description: (data.description as string) || "",
+    name: textIn(data.name) ?? path.basename(dir),
+    description: textIn(data.description) ?? "",
     nodeType: subdirs.length > 0 ? "composite" : "leaf",
     depth: nodePath === "/" ? 0 : nodePath.split("/").filter(Boolean).length,
     parent: parentPath(nodePath),
@@ -600,25 +539,14 @@ function parseNode(
     frontmatter: data,
     created: null, // filled in by git integration
     updated: null,
-    author: (data.author as string) || null,
+    author: textIn(data.author) ?? null,
   };
 }
 
 function extractEdges(node: SpandrelNode, edges: SpandrelEdge[]): void {
   // Link edges from frontmatter
-  const links = node.frontmatter.links;
-  if (Array.isArray(links)) {
-    for (const link of links) {
-      if (link && typeof link === "object" && "to" in link) {
-        edges.push({
-          from: node.path,
-          to: link.to as string,
-          type: "link",
-          linkType: (link.type as string) || undefined,
-          description: (link.description as string) || undefined,
-        });
-      }
-    }
+  for (const { to, type, description } of readDeclaredLinks(node.frontmatter.links).links) {
+    edges.push({ from: node.path, to, type: "link", linkType: type, description });
   }
 
   // Authored_by edge from author field
@@ -635,16 +563,14 @@ function extractEdges(node: SpandrelNode, edges: SpandrelEdge[]): void {
   // Skip fenced code blocks and inline code spans so illustrative examples
   // (`[Acme](/clients/acme)` inside ```…``` blocks) don't become real edges.
   const prose = stripCodeFromMarkdown(node.content);
-  const matches = prose.matchAll(INLINE_LINK_RE);
-  for (const match of matches) {
-    const href = match[2];
+  for (const { label, href } of linksInText(prose)) {
     if (href.startsWith("/")) {
       edges.push({
         from: node.path,
         to: href,
         type: "link",
         linkType: INLINE_MENTION_LINK_TYPE,
-        description: match[1] || undefined,
+        description: label || undefined,
       });
     }
   }
@@ -742,6 +668,18 @@ function validate(
   warnings: ValidationWarning[]
 ): void {
   for (const node of nodes.values()) {
+    const leftOut = fieldsLeftOut(node);
+    if (leftOut.length > 0) {
+      // Not the values: they may name pages the reader cannot see.
+      const terms = leftOut.length > 10 ? [...leftOut.slice(0, 10), `${leftOut.length - 10} more`] : leftOut;
+      warnings.push({
+        path: node.path,
+        type: "invalid_frontmatter",
+        subkind: "ignored_fields",
+        data: { terms },
+        message: `[invalid_frontmatter.ignored_fields] Not used, because the value is of the wrong kind: ${terms.join(", ")}`,
+      });
+    }
     // Document nodes (companion files) have sensible default names and
     // descriptions derived from the filename; missing_name / missing_description
     // are author concerns for curated graph content, not for documents.

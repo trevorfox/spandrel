@@ -1,4 +1,5 @@
 import { INLINE_MENTION_LINK_TYPE } from "../links/inline.js";
+import { dateText } from "../links/declared.js";
 import type { SpandrelNode, SpandrelEdge } from "../compiler/types.js";
 import type {
   AccessLevel,
@@ -50,17 +51,30 @@ function matchesDenyRule(
   return Object.entries(deny.where).some(([field, denied]) => deniesValue(denied, metadata[field]));
 }
 
+/** A value as the config or a page may write it: `2026-05-01` is a date to YAML, `1.0` a number. */
+function formsOf(value: unknown): string[] {
+  if (value instanceof Date) return [String(value), dateText(value)];
+  return [String(value)];
+}
+
 /**
  * Whether a field's value is one a deny rule lists. Compared as text on both
  * sides, since YAML reads `true` and `3` as other types. The config is not
  * always as typed: a single value may stand without a list.
+ *
+ * A mapping, or anything else that is no plain value, cannot be compared, so it
+ * counts as denied: a mistake on a page must not show it to more readers.
  */
 export function deniesValue(denied: unknown, value: unknown): boolean {
   if (value === undefined) return false;
   if (Array.isArray(value)) return value.some((v) => v !== undefined && deniesValue(denied, v));
+  if (typeof value === "object" && value !== null && !(value instanceof Date)) return true;
   if (denied === null || denied === undefined) return true; // A rule without values: hide, rather than guess.
-  if (typeof denied === "string") return denied.includes(String(value));
-  return (Array.isArray(denied) ? denied : [denied]).some((d) => String(d) === String(value));
+  const forms = formsOf(value);
+  if (typeof denied === "string" && forms.some((f) => denied.includes(f))) return true;
+  return (Array.isArray(denied) ? denied : [denied]).some(
+    (d) => formsOf(d).some((f) => forms.includes(f)) || (typeof value === "number" && typeof d === "string" && d.trim() !== "" && Number(d) === value),
+  );
 }
 
 /** `operations` may be one word instead of a list, or be left out. */

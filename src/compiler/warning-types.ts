@@ -17,7 +17,8 @@ export const WARNING_SUBKINDS = {
   unlisted_child: [],
   file_too_large: [],
   compile_timeout: [],
-  invalid_frontmatter: [],
+  // The page is left out. With `ignored_fields`, only those fields are.
+  invalid_frontmatter: ["ignored_fields"],
   unknown_link_type: [], // replaces undeclared_link_type
   underused_link_type: [], // min_uses governance
   companion_file_lowercase: [], // a compile error since 0.6.0; kept for stored findings

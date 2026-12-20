@@ -58,7 +58,7 @@ export interface WarningData {
   linkCount?: number;
   /** How often the link type is used (`underused_link_type`). */
   uses?: number;
-  /** The vague words or stub markers found. */
+  /** The vague words or stub markers found, or the fields left out (`invalid_frontmatter.ignored_fields`). */
   terms?: string[];
   /** The link description at fault. */
   description?: string;

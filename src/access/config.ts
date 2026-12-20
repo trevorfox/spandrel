@@ -1,12 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { checkAccessConfig } from "./check.js";
 import { isAccessLevel } from "./policy.js";
+import { loadYaml, UnsafeDataError } from "../safe-data.js";
 import type { AccessConfig } from "./types.js";
-
-const require = createRequire(import.meta.url);
-const yaml = require("js-yaml");
 
 export { unusedRules } from "./check.js";
 
@@ -28,7 +25,7 @@ export function loadAccessConfig(rootDir: string): AccessConfig | null {
   if (!fs.existsSync(configPath)) return null;
 
   const raw = fs.readFileSync(configPath, "utf-8");
-  const config = yaml.load(raw) as AccessConfig;
+  const config = loadYaml(raw) as AccessConfig;
 
   if (!config?.roles || !config?.policies) return null;
   return config;
@@ -66,8 +63,9 @@ export function readAccessConfig(rootDir: string): AccessConfigRead {
   }
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = loadYaml(raw);
   } catch (err) {
+    if (err instanceof UnsafeDataError) return { config: null, problem: err.reason };
     // Not the full message: it quotes lines of the file.
     const { reason, mark } = err as { reason?: string; mark?: { line: number } };
     return { config: null, problem: `it is not valid YAML (${reason ?? "parse error"}${mark ? `, line ${mark.line + 1}` : ""})` };

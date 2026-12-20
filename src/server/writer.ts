@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import matter from "gray-matter";
+import { parsePage, stringifyPage } from "../page-file.js";
 
 export interface ThingData {
   name: string;
@@ -97,13 +97,12 @@ export function createThing(
   }
 
   const body = data.content ?? "";
-  const normalizedBody = body.startsWith("\n") ? body : "\n" + body;
   const frontmatter = buildFrontmatter(data);
 
   if (normalized === "/") {
     // Root node: always directory + index.md
     fs.mkdirSync(rootDir, { recursive: true });
-    fs.writeFileSync(path.join(rootDir, "index.md"), matter.stringify(normalizedBody, frontmatter));
+    fs.writeFileSync(path.join(rootDir, "index.md"), stringifyPage(body, frontmatter));
     return;
   }
 
@@ -124,7 +123,7 @@ export function createThing(
     }
   }
 
-  fs.writeFileSync(sourcePath, matter.stringify(normalizedBody, frontmatter));
+  fs.writeFileSync(sourcePath, stringifyPage(body, frontmatter));
 }
 
 export function updateThing(
@@ -139,8 +138,7 @@ export function updateThing(
   }
 
   const raw = fs.readFileSync(sourcePath, "utf-8");
-  // {} disables gray-matter's internal cache — we mutate parsed.data below
-  const { data, content } = matter(raw, {});
+  const { data, content } = parsePage(raw);
 
   // Merge frontmatter updates (undefined means "not provided" by the caller)
   if (updates.name != null) data.name = updates.name;
@@ -150,8 +148,7 @@ export function updateThing(
   if (updates.tags != null) data.tags = updates.tags;
 
   const body = (updates.content != null) ? updates.content : content;
-  const normalizedBody = body.startsWith("\n") ? body : "\n" + body;
-  const output = matter.stringify(normalizedBody, data);
+  const output = stringifyPage(body, data);
   fs.writeFileSync(sourcePath, output);
 }
 
