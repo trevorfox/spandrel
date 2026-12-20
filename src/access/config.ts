@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { checkAccessConfig } from "./check.js";
 import { isAccessLevel } from "./policy.js";
+import { LEADS_OUTSIDE, realPathInside } from "../graph-folder.js";
 import { loadYaml, UnsafeDataError } from "../safe-data.js";
 import type { AccessConfig } from "./types.js";
 
@@ -12,7 +13,7 @@ export const ACCESS_CONFIG_FILE = "_access/config.yaml";
 
 /**
  * Load `_access/config.yaml` from a knowledge-repo root. Throws when the file
- * is not valid YAML.
+ * is not valid YAML, or is a link that leads out of that folder or nowhere.
  *
  * Null means one of two things: there is no such file, or there is one that
  * has no usable `roles` and `policies`. `AccessPolicy` takes null as "no rules:
@@ -22,9 +23,11 @@ export const ACCESS_CONFIG_FILE = "_access/config.yaml";
  */
 export function loadAccessConfig(rootDir: string): AccessConfig | null {
   const configPath = path.join(rootDir, "_access", "config.yaml");
-  if (!fs.existsSync(configPath)) return null;
+  const realFile = realPathInside(rootDir, configPath);
+  if (realFile === null) throw new Error(`${ACCESS_CONFIG_FILE} cannot be used: ${LEADS_OUTSIDE}`);
+  if (!fs.existsSync(realFile)) return null;
 
-  const raw = fs.readFileSync(configPath, "utf-8");
+  const raw = fs.readFileSync(realFile, "utf-8");
   const config = loadYaml(raw) as AccessConfig;
 
   if (!config?.roles || !config?.policies) return null;
@@ -53,9 +56,14 @@ export interface AccessConfigRead {
  */
 export function readAccessConfig(rootDir: string): AccessConfigRead {
   const file = path.join(rootDir, "_access", "config.yaml");
+  const realFile = realPathInside(rootDir, file);
+  if (realFile === null) {
+    // Never as "no file": without rules, everyone may read everything.
+    return { config: null, problem: (!fs.existsSync(file) && missingOrMisplaced(rootDir)) || LEADS_OUTSIDE };
+  }
   let raw: string;
   try {
-    raw = fs.readFileSync(file, "utf-8");
+    raw = fs.readFileSync(realFile, "utf-8");
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     const problem = e.code === "ENOENT" ? missingOrMisplaced(rootDir) : `it cannot be read (${e.code ?? e.message})`;

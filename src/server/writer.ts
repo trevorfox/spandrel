@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { assertInside } from "../graph-folder.js";
 import { parsePage, stringifyPage } from "../page-file.js";
 
 export interface ThingData {
@@ -90,6 +91,8 @@ export function createThing(
 
   const { normalized, sourcePath } = resolveSourcePath(rootDir, thingPath);
 
+  assertInside(rootDir, sourcePath, normalized);
+
   // Check for existing node in either form
   const { indexPath } = resolvePaths(rootDir, thingPath);
   if (fs.existsSync(indexPath) || fs.existsSync(sourcePath)) {
@@ -114,6 +117,7 @@ export function createThing(
     if (parentNormalized !== "/") {
       const parentLeafPath = parentDir + ".md";
       if (fs.existsSync(parentLeafPath)) {
+        assertInside(rootDir, parentLeafPath, normalized);
         promoteLeafToDirectory(parentDir, parentLeafPath);
       } else {
         throw new Error(`Parent path does not exist: ${parentNormalized}`);
@@ -132,6 +136,7 @@ export function updateThing(
   updates: ThingUpdate
 ): void {
   const { normalized, sourcePath } = resolveSourcePath(rootDir, thingPath);
+  assertInside(rootDir, sourcePath, normalized);
 
   if (!fs.existsSync(sourcePath)) {
     throw new Error(`Thing does not exist at ${normalized}`);
@@ -158,6 +163,8 @@ export function deleteThing(rootDir: string, thingPath: string): void {
   if (normalized === "/") {
     throw new Error("Cannot delete the root node");
   }
+  // Only the folder it is in: deleting a link leaves its target alone.
+  assertInside(rootDir, path.dirname(isLeaf ? sourcePath : path.dirname(sourcePath)), normalized);
 
   if (!fs.existsSync(sourcePath)) {
     throw new Error(`Thing does not exist at ${normalized}`);

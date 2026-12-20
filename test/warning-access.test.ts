@@ -59,7 +59,7 @@ async function left(forms: ValidationWarning[], visible: (w: ValidationWarning, 
  */
 const OWN_PAGE = [
   "companion_file_lowercase", "compile_timeout", "content_conflict.judged_frontmatter", "file_too_large",
-  "invalid_frontmatter", "invalid_frontmatter.ignored_fields", "invalid_graph_schema", "missing_description", "missing_index", "missing_name", "overlong_body",
+  "invalid_frontmatter", "invalid_frontmatter.ignored_fields", "invalid_frontmatter.outside_link", "invalid_graph_schema", "missing_description", "missing_index", "missing_name", "overlong_body",
   "staleness.absolute", "stub_marker.author_todo", "stub_marker.framework_scaffold",
   "stub_marker.template_placeholder", "thin_body", "weak_description.judged_body_mismatch",
   "weak_description.judged_no_claim", "weak_description.judged_no_purpose", "weak_description.judged_topic_label",

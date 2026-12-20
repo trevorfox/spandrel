@@ -17,8 +17,9 @@ export const WARNING_SUBKINDS = {
   unlisted_child: [],
   file_too_large: [],
   compile_timeout: [],
-  // The page is left out. With `ignored_fields`, only those fields are.
-  invalid_frontmatter: ["ignored_fields"],
+  // The page is left out, with `outside_link` because it is a link that leads
+  // out of the graph's folder. With `ignored_fields`, only those fields are.
+  invalid_frontmatter: ["ignored_fields", "outside_link"],
   unknown_link_type: [], // replaces undeclared_link_type
   underused_link_type: [], // min_uses governance
   companion_file_lowercase: [], // a compile error since 0.6.0; kept for stored findings

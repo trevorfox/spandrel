@@ -502,6 +502,10 @@ const WORDS: Record<string, Words> = {
     title: "Fields at the top cannot be read",
     detail: always("The page was left out because the fields at the top of its file cannot be used. They must be YAML or JSON."),
   },
+  "invalid_frontmatter.outside_link": {
+    title: "Page is a link to somewhere else",
+    detail: always("The page was left out because it is a link that leads outside the graph’s folder."),
+  },
   "invalid_frontmatter.ignored_fields": {
     title: "Some fields are left out",
     detail: ({ data }) => data.terms && `Not used, because the value is of the wrong kind: ${data.terms.join(", ")}.`,

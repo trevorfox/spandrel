@@ -119,6 +119,7 @@ describe("levels", () => {
     ["file_too_large", "unreadable", "missed"],
     ["invalid_frontmatter", "unreadable", "missed"],
     ["invalid_frontmatter.ignored_fields", "structure", "polish"],
+    ["invalid_frontmatter.outside_link", "unreadable", "missed"],
     ["weak_description.tautology", "vague_description", "polish"],
     ["weak_description.judged_topic_label", "vague_description", "polish"],
     ["weak_edge_description.missing", "vague_link_description", "polish"],

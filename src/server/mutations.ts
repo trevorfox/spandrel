@@ -1,5 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
+import { assertInside } from "../graph-folder.js";
 import { parsePage, stringifyPage } from "../page-file.js";
 import { linksInText } from "../links/inline.js";
 import type { SpandrelGraph, SpandrelNode } from "../compiler/types.js";
@@ -243,8 +244,13 @@ export function buildEditList(
   if (op === "move") {
     if (to === null) throw new Error("move requires a target path");
     const toFile = resolveDestFile(rootDir, to, sourceIsDir);
-    moves.push({ fromFile: sourceIsDir ? path.dirname(fromFile) : fromFile, toFile, isDirectory: sourceIsDir });
+    const source = sourceIsDir ? path.dirname(fromFile) : fromFile;
+    assertInside(rootDir, source, from);
+    assertInside(rootDir, toFile, to);
+    moves.push({ fromFile: source, toFile, isDirectory: sourceIsDir });
   } else {
+    // Only the folder it is in: deleting a link leaves its target alone.
+    assertInside(rootDir, path.dirname(sourceIsDir ? path.dirname(fromFile) : fromFile), from);
     deletes.push({ file: sourceIsDir ? path.dirname(fromFile) : fromFile, isDirectory: sourceIsDir });
   }
 
@@ -253,6 +259,7 @@ export function buildEditList(
   const rewrites: FrontmatterRewrite[] = [];
   for (const ref of referrers) {
     const { file: refFile } = resolveNodeFile(rootDir, ref.node.path, ref.node.nodeType);
+    assertInside(rootDir, refFile, `A page that links to ${from}`);
     rewrites.push({
       file: refFile,
       referrerPath: ref.node.path,

@@ -86,6 +86,7 @@ const FILES: Record<string, string> = {
 /** The bakery, compiled and audited. Its store holds every page the other warnings here are about. */
 export async function withBakery<T>(use: (store: GraphStore) => Promise<T>): Promise<T> {
   return withGraph(FILES, async (dir) => {
+    fs.symlinkSync(os.tmpdir(), path.join(dir, "notes/elsewhere"));
     const store = await compile(dir);
     const updated: Record<string, string> = { "/notes/odd": daysAgo(90), "/shops/harbor": daysAgo(800), "/shops/mill": daysAgo(800), "/shops/station": daysAgo(10), "/shops": daysAgo(10), "/shops/far": daysAgo(10) };
     for (const n of await store.getAllNodes()) n.updated = updated[n.path] ?? null;

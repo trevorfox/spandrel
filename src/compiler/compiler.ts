@@ -14,6 +14,7 @@ import { INLINE_MENTION_LINK_TYPE, linksInText } from "../links/inline.js";
 import { readDeclaredLinks, textIn } from "../links/declared.js";
 import { parsePage, type PageFile } from "../page-file.js";
 import { UnsafeDataError } from "../safe-data.js";
+import { LEADS_OUTSIDE, realPathInside } from "../graph-folder.js";
 import { loadLinksConfig } from "../links/config.js";
 import type { LinkRegistry } from "../links/types.js";
 
@@ -39,6 +40,9 @@ function stripCodeFromMarkdown(content: string): string {
     .replace(/`[^`\n]*`/g, "");
 }
 
+/** Folders that hold no pages. */
+const SKIPPED_FOLDERS = new Set(["node_modules", "dist", "src"]);
+
 /** Max file size in bytes — files larger than this are skipped with a warning */
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 
@@ -49,7 +53,7 @@ export const COMPILE_TIMEOUT_MS = 30_000; // 30 seconds
  * Read and parse one page's file. Returns null when the page must be left out,
  * with a warning that says why: one bad file must not stop the rest of the graph.
  */
-function readPage(filePath: string, nodePath: string, warnings?: ValidationWarning[]): PageFile | null {
+function readPage(rootDir: string, filePath: string, nodePath: string, warnings?: ValidationWarning[]): PageFile | null {
   const skip = (type: ValidationWarning["type"], reason: string): null => {
     const message = `Skipping ${filePath}: ${reason}`;
     if (warnings) warnings.push({ path: nodePath, type, message });
@@ -58,6 +62,13 @@ function readPage(filePath: string, nodePath: string, warnings?: ValidationWarni
   };
 
   const startTime = Date.now();
+  const realFile = realPathInside(rootDir, filePath);
+  if (realFile === null) {
+    const warning = outsideLink(filePath, nodePath);
+    if (!warnings) return skip(warning.type, LEADS_OUTSIDE);
+    warnings.push(warning);
+    return null;
+  }
   let raw: string;
   try {
     const stat = fs.statSync(filePath);
@@ -65,7 +76,7 @@ function readPage(filePath: string, nodePath: string, warnings?: ValidationWarni
       return skip("file_too_large", `file size ${stat.size} bytes exceeds ${MAX_FILE_SIZE_BYTES} byte limit`);
     }
     if (!stat.isFile()) return skip("invalid_frontmatter", "it is not a file");
-    raw = fs.readFileSync(filePath, "utf-8");
+    raw = fs.readFileSync(realFile, "utf-8");
   } catch (err) {
     return skip("invalid_frontmatter", `it cannot be opened (${(err as NodeJS.ErrnoException).code ?? "unknown error"})`);
   }
@@ -81,6 +92,33 @@ function readPage(filePath: string, nodePath: string, warnings?: ValidationWarni
   const elapsed = Date.now() - startTime;
   if (elapsed > COMPILE_TIMEOUT_MS) return skip("compile_timeout", `compile took ${elapsed}ms, exceeded ${COMPILE_TIMEOUT_MS}ms limit`);
   return parsed;
+}
+
+function outsideLink(filePath: string, nodePath: string): ValidationWarning {
+  return {
+    path: nodePath,
+    type: "invalid_frontmatter",
+    subkind: "outside_link",
+    message: `[invalid_frontmatter.outside_link] Skipping ${filePath}: ${LEADS_OUTSIDE}`,
+  };
+}
+
+/**
+ * Linked folders and linked pages other than `index.md` are never followed.
+ * Those that lead outside the graph are reported, since they cannot be meant
+ * for it. A link that goes nowhere is no page, as before.
+ */
+function reportOutsideLinks(rootDir: string, dir: string, nodePath: string, warnings: ValidationWarning[]): void {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isSymbolicLink() || /^[._]/.test(entry.name)) continue;
+    const file = path.join(dir, entry.name);
+    const isPage = entry.name.toLowerCase().endsWith(".md");
+    if (entry.name === "index.md" || realPathInside(rootDir, file) !== null) continue;
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat || (!isPage && (!stat.isDirectory() || SKIPPED_FOLDERS.has(entry.name)))) continue;
+    const at = !isPage ? dirToNodePath(rootDir, file) : isCompanionFile(entry.name) ? companionFileToNodePath(nodePath, file) : leafFileToNodePath(rootDir, file);
+    warnings.push(outsideLink(file, at));
+  }
 }
 
 /** The fields of a page that are left out because their value is of a kind that cannot be used. */
@@ -307,6 +345,8 @@ function walkTree(
     edges.push({ from: nodePath, to: companionNode.path, type: "hierarchy" });
   }
 
+  reportOutsideLinks(rootDir, currentDir, nodePath, warnings);
+
   // After recursion, set children on this node
   const node = nodes.get(nodePath);
   if (node) {
@@ -366,7 +406,7 @@ function parseCompanionNode(
     );
   }
 
-  const file = readPage(filePath, nodePath, warnings);
+  const file = readPage(rootDir, filePath, nodePath, warnings);
   if (!file) return null;
   const { data, content } = file;
 
@@ -436,9 +476,7 @@ function getContentSubdirs(dir: string): string[] {
         d.isDirectory() &&
         !d.name.startsWith("_") &&
         !d.name.startsWith(".") &&
-        d.name !== "node_modules" &&
-        d.name !== "dist" &&
-        d.name !== "src"
+        !SKIPPED_FOLDERS.has(d.name)
     )
     .map((d) => path.join(dir, d.name))
     .sort();
@@ -480,7 +518,7 @@ function parseLeafNode(
 ): SpandrelNode | null {
   const nodePath = leafFileToNodePath(rootDir, filePath);
 
-  const file = readPage(filePath, nodePath, warnings);
+  const file = readPage(rootDir, filePath, nodePath, warnings);
   if (!file) return null;
   const { data, content } = file;
 
@@ -522,7 +560,7 @@ function parseNode(
 ): SpandrelNode | null {
   const nodePath = dirToNodePath(rootDir, dir);
 
-  const file = readPage(indexPath, nodePath, warnings);
+  const file = readPage(rootDir, indexPath, nodePath, warnings);
   if (!file) return null;
   const { data, content } = file;
 
