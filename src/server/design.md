@@ -115,9 +115,11 @@ Filesystem paths for nodes are derived from the graph node's `nodeType`. The com
 
 ### Frontmatter normalization on write
 
-The primitive uses `gray-matter` round-trip (parse → mutate `links` array → serialize) to rewrite each referrer. **This reformats the entire frontmatter block of every touched file** — key ordering, quoting style, and YAML comments are not preserved. Spandrel treats frontmatter as machine-edited; authors who want stylistic stability shouldn't hand-format it. This applies to every write surface.
+The primitive uses a `parsePage` / `stringifyPage` round-trip (parse → mutate `links` array → serialize) to rewrite each referrer. **This reformats the entire frontmatter block of every touched file** — key ordering, quoting style, and YAML comments are not preserved. Spandrel treats frontmatter as machine-edited; authors who want stylistic stability shouldn't hand-format it. This applies to every write surface.
 
-Note: gray-matter caches parsed `data` objects when called with no options, and the cached object is mutable. Since both `writer.ts` and `mutations.ts` mutate `parsed.data` before writing back, both call sites pass `matter(raw, {})` to opt out of the cache.
+Both check every file with `src/graph-folder.ts` before the first change, so a link or a `..` in a path cannot lead them out of the graph's folder. Deleting checks only the folder the page is in, since it removes a link and not its target.
+
+Both `writer.ts` and `mutations.ts` read and write pages through `src/page-file.ts`. Do not call gray-matter directly: it runs a `---js` header as a program, and its cache can return a page whose first parse failed as one without fields.
 
 ### Inline mentions are not auto-rewritten
 

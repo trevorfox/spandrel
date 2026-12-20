@@ -177,6 +177,8 @@ const BY_SUBKIND: Partial<Record<string, FindingType>> = {
   "weak_description.judged_body_mismatch": "wrong_description",
   "weak_edge_description.judged_contradicts_target": "wrong_description",
   "weak_description.judged_indistinct": "lookalike",
+  // The page itself is in the graph.
+  "invalid_frontmatter.ignored_fields": "structure",
 };
 
 // ---------------------------------------------------------------------------
@@ -260,6 +262,7 @@ const READERS: Record<string, Reader> = {
     const [start, end] = [`Node ${path} links to `, " which does not exist"];
     return text.startsWith(start) && text.endsWith(end) ? { relatedPath: text.slice(start.length, -end.length) } : {};
   },
+  "invalid_frontmatter.ignored_fields": read(/ of the wrong kind: (.+)$/, ([terms]) => ({ data: { terms: terms.split(", ") } })),
   unlisted_child: (text, path) => {
     const [start, end] = [`Node ${path} has child `, " not mentioned in its content"];
     return text.startsWith(start) && text.endsWith(end) ? { relatedPath: text.slice(start.length, -end.length) } : {};
@@ -497,7 +500,15 @@ const WORDS: Record<string, Words> = {
   },
   invalid_frontmatter: {
     title: "Fields at the top cannot be read",
-    detail: always("The page was left out because the fields at the top of its file are not valid YAML."),
+    detail: always("The page was left out because the fields at the top of its file cannot be used. They must be YAML or JSON."),
+  },
+  "invalid_frontmatter.outside_link": {
+    title: "Page is a link to somewhere else",
+    detail: always("The page was left out because it is a link that leads outside the graph’s folder."),
+  },
+  "invalid_frontmatter.ignored_fields": {
+    title: "Some fields are left out",
+    detail: ({ data }) => data.terms && `Not used, because the value is of the wrong kind: ${data.terms.join(", ")}.`,
   },
   stub_marker: {
     title: "Page looks unfinished",

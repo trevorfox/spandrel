@@ -1,6 +1,8 @@
 import path from "node:path";
 import fs from "node:fs";
-import matter from "gray-matter";
+import { assertInside } from "../graph-folder.js";
+import { parsePage, stringifyPage } from "../page-file.js";
+import { linksInText } from "../links/inline.js";
 import type { SpandrelGraph, SpandrelNode } from "../compiler/types.js";
 
 export interface FrontmatterRewrite {
@@ -131,8 +133,6 @@ function stripCodeBlocks(content: string): string {
   return out;
 }
 
-const INLINE_LINK_RE = /\[[^\]]*\]\((\/[^)\s#]*)(?:#[^)]*)?\)/g;
-
 export function findDanglingMentions(
   graph: SpandrelGraph,
   targetPath: string,
@@ -144,10 +144,9 @@ export function findDanglingMentions(
   for (const node of graph.nodes.values()) {
     if (!node.content) continue;
     const stripped = stripCodeBlocks(node.content);
-    INLINE_LINK_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = INLINE_LINK_RE.exec(stripped)) !== null) {
-      const to = m[1];
+    for (const { href } of linksInText(stripped)) {
+      const to = href.split("#", 1)[0];
+      if (!to.startsWith("/") || /\s/.test(to)) continue;
       if (to === targetPath || (includeDescendants && to.startsWith(prefix))) {
         out.push({ in: node.path, to });
       }
@@ -245,8 +244,13 @@ export function buildEditList(
   if (op === "move") {
     if (to === null) throw new Error("move requires a target path");
     const toFile = resolveDestFile(rootDir, to, sourceIsDir);
-    moves.push({ fromFile: sourceIsDir ? path.dirname(fromFile) : fromFile, toFile, isDirectory: sourceIsDir });
+    const source = sourceIsDir ? path.dirname(fromFile) : fromFile;
+    assertInside(rootDir, source, from);
+    assertInside(rootDir, toFile, to);
+    moves.push({ fromFile: source, toFile, isDirectory: sourceIsDir });
   } else {
+    // Only the folder it is in: deleting a link leaves its target alone.
+    assertInside(rootDir, path.dirname(sourceIsDir ? path.dirname(fromFile) : fromFile), from);
     deletes.push({ file: sourceIsDir ? path.dirname(fromFile) : fromFile, isDirectory: sourceIsDir });
   }
 
@@ -255,6 +259,7 @@ export function buildEditList(
   const rewrites: FrontmatterRewrite[] = [];
   for (const ref of referrers) {
     const { file: refFile } = resolveNodeFile(rootDir, ref.node.path, ref.node.nodeType);
+    assertInside(rootDir, refFile, `A page that links to ${from}`);
     rewrites.push({
       file: refFile,
       referrerPath: ref.node.path,
@@ -312,11 +317,7 @@ export function applyEdits(edits: EditList, op: Operation): ApplyResult {
   // Phase 1: Rewrite referrers first. They keep working through the move.
   for (const r of edits.rewrites) {
     const raw = fs.readFileSync(r.file, "utf-8");
-    // Pass an options object to bypass gray-matter's cache. The cache is
-    // keyed by raw string content; without this, a later compile() call that
-    // reads the same original raw string (e.g. in a dry-run→apply sequence)
-    // would receive the stale mutated data object from the cache.
-    const parsed = matter(raw, {});
+    const parsed = parsePage(raw);
     const links = parsed.data.links;
     if (Array.isArray(links)) {
       const next: typeof links = [];
@@ -343,8 +344,7 @@ export function applyEdits(edits: EditList, op: Operation): ApplyResult {
       }
       parsed.data.links = next;
     }
-    const body = parsed.content.startsWith("\n") ? parsed.content : "\n" + parsed.content;
-    fs.writeFileSync(r.file, matter.stringify(body, parsed.data));
+    fs.writeFileSync(r.file, stringifyPage(parsed.content, parsed.data));
     written.push(r.file);
   }
 

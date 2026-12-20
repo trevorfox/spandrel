@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import matter from "gray-matter";
+import { parsePage } from "./page-file.js";
 
 export type IssueSeverity = "error" | "warning";
 
@@ -384,7 +384,7 @@ function checkSkills(pluginRoot: string): Issue[] {
     const raw = fs.readFileSync(skillAbs, "utf-8");
     let fm: Record<string, unknown>;
     try {
-      fm = matter(raw, {}).data as Record<string, unknown>;
+      fm = parsePage(raw).data;
     } catch (err) {
       issues.push({
         severity: "error",

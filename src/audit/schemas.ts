@@ -293,9 +293,11 @@ export function validateMember(
   // --- schema: half -------------------------------------------------------
   if (schema.schema !== undefined && schema.schema !== null) {
     const ajv = makeAjv();
-    let validate;
+    let validate: ReturnType<typeof ajv.compile> | undefined;
     try {
       validate = ajv.compile(schema.schema);
+      // Such a validator returns a promise, and its failure would end the process.
+      if ((validate as { $async?: boolean }).$async) throw new Error("`$async` cannot be used");
     } catch (err) {
       // Malformed JSON Schema (e.g. invalid `type` value) — Ajv throws on
       // compile. Per spec convention, treat as `invalid_graph_schema` (one
@@ -310,6 +312,7 @@ export function validateMember(
         message: `\`schema:\` block on the collection's DESIGN is malformed: ${reason}`,
       });
       // Skip schema-half validation for this member; continue with graph half.
+      validate = undefined;
     }
     if (validate) {
       const ok = validate(member.frontmatter);
@@ -462,8 +465,8 @@ function mapAjvError(err: ErrorObject, memberPath: string): SchemaWarning {
     return {
       path: memberPath,
       code: "field_enum_violation",
-      message: `Field \`${where}\` has value \`${String(observed)}\` but must be one of: ${allowed
-        .map((v) => String(v))
+      message: `Field \`${where}\` has value \`${shown(observed)}\` but must be one of: ${allowed
+        .map(shown)
         .join(", ")}.`,
     };
   }
@@ -477,6 +480,9 @@ function mapAjvError(err: ErrorObject, memberPath: string): SchemaWarning {
     message: `Field \`${where}\`: ${reason} (keyword: ${err.keyword}).`,
   };
 }
+
+/** `String()` throws on an object with a field named `toString`. */
+const shown = (value: unknown): string => (typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
 
 /**
  * Match a path against a prefix declaration with descendants-or-self

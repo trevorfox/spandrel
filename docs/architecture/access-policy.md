@@ -85,7 +85,7 @@ This is the property the framework reaches for: one policy, one enforcement poin
 
 ## When the rules cannot be read
 
-No `_access/config.yaml` means no rules: everyone can read every page. A file that is there but cannot be used must never mean the same. `publish`, `dev` and `mcp` then stop and say what is wrong, and `publish` leaves earlier files as they are. This also goes for a smaller mistake that would show more than was meant, such as a misspelled `deny`. A mistake that shows less, such as a path that matches no page, is printed as a warning. A host with its own way of loading rules should do the same: without rules it can read, serve nothing, or keep the last good rules.
+No `_access/config.yaml` means no rules: everyone can read every page. A file that is there but cannot be used must never mean the same. `publish`, `dev` and `mcp` then stop and say what is wrong, and `publish` leaves earlier files as they are. This also goes for a smaller mistake that would show more than was meant, such as a misspelled `deny`, and for a file that is a link out of the graph's folder. A mistake that shows less, such as a path that matches no page, is printed as a warning. A host with its own way of loading rules should do the same: without rules it can read, serve nothing, or keep the last good rules.
 
 ## What the policy does not check
 

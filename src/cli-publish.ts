@@ -7,6 +7,7 @@ import { ACCESS_CONFIG_FILE, requireAccessConfig, unusedRules } from "./access/c
 import { AccessPolicy, accessLevelAtLeast } from "./access/policy.js";
 import type { AccessLevel, Actor } from "./access/types.js";
 import { shapeAuthor, shapeFrontmatter } from "./access/frontmatter.js";
+import { LEADS_OUTSIDE, realPathInside } from "./graph-folder.js";
 import { shapeWarnings } from "./access/warnings.js";
 import type { SpandrelNode, SpandrelEdge, ValidationWarning } from "./compiler/types.js";
 import { InMemoryGraphStore } from "./storage/in-memory-graph-store.js";
@@ -404,8 +405,11 @@ export async function publish(
   }
 
   const cnameSrc = path.join(absRoot, "CNAME");
-  if (fs.existsSync(cnameSrc) && fs.statSync(cnameSrc).isFile()) {
-    fs.copyFileSync(cnameSrc, path.join(absOut, "CNAME"));
+  const cnameReal = realPathInside(absRoot, cnameSrc);
+  if (cnameReal === null) {
+    console.warn(`[spandrel] CNAME is not copied: ${LEADS_OUTSIDE}`);
+  } else if (fs.existsSync(cnameReal) && fs.statSync(cnameReal).isFile()) {
+    fs.copyFileSync(cnameReal, path.join(absOut, "CNAME"));
     console.log("[spandrel] Copied CNAME from graph root");
   }
 

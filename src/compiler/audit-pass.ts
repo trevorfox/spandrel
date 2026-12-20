@@ -31,6 +31,7 @@ import type { WarningSubkind } from "./warning-types.js";
 import { auditNode, detectAbsoluteStaleness, OLD_PAGE_DAYS } from "../audit/heuristics.js";
 import { followsChanges } from "../links/follow.js";
 import { isInlineLink } from "../links/inline.js";
+import { UnsafeDataError, withTimeLimit } from "../safe-data.js";
 import type {
   EdgeAuditInput,
   Finding,
@@ -102,6 +103,9 @@ function formatFindingMessage(finding: Finding): string {
     typeof subkind === "string" ? `[${finding.kind}.${subkind}]` : `[${finding.kind}]`;
   return `${prefix} ${finding.message}`;
 }
+
+/** For one page. A normal check takes a few milliseconds. */
+const RULES_TIME_LIMIT_MS = 2_000;
 
 /**
  * A page that more pages than this link to is a common one, such as a glossary
@@ -463,7 +467,18 @@ function collectSchemaWarnings(
         childPaths,
       };
 
-      const memberWarnings = validateMember(collectionSchema, input);
+      let memberWarnings: SchemaWarning[];
+      try {
+        memberWarnings = withTimeLimit(() => validateMember(collectionSchema, input), RULES_TIME_LIMIT_MS);
+      } catch (err) {
+        if (!(err instanceof UnsafeDataError)) throw err;
+        warnings.push({
+          path: node.path,
+          type: "invalid_graph_schema",
+          message: "Checking a page against the rules in this file took too long, so the rest of the collection was not checked. A pattern in `schema:` or `graph:` is the likely cause.",
+        });
+        break;
+      }
       for (const w of memberWarnings) {
         warnings.push(schemaToValidation(w));
       }

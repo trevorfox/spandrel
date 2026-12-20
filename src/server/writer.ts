@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import matter from "gray-matter";
+import { assertInside } from "../graph-folder.js";
+import { parsePage, stringifyPage } from "../page-file.js";
 
 export interface ThingData {
   name: string;
@@ -90,6 +91,8 @@ export function createThing(
 
   const { normalized, sourcePath } = resolveSourcePath(rootDir, thingPath);
 
+  assertInside(rootDir, sourcePath, normalized);
+
   // Check for existing node in either form
   const { indexPath } = resolvePaths(rootDir, thingPath);
   if (fs.existsSync(indexPath) || fs.existsSync(sourcePath)) {
@@ -97,13 +100,12 @@ export function createThing(
   }
 
   const body = data.content ?? "";
-  const normalizedBody = body.startsWith("\n") ? body : "\n" + body;
   const frontmatter = buildFrontmatter(data);
 
   if (normalized === "/") {
     // Root node: always directory + index.md
     fs.mkdirSync(rootDir, { recursive: true });
-    fs.writeFileSync(path.join(rootDir, "index.md"), matter.stringify(normalizedBody, frontmatter));
+    fs.writeFileSync(path.join(rootDir, "index.md"), stringifyPage(body, frontmatter));
     return;
   }
 
@@ -115,6 +117,7 @@ export function createThing(
     if (parentNormalized !== "/") {
       const parentLeafPath = parentDir + ".md";
       if (fs.existsSync(parentLeafPath)) {
+        assertInside(rootDir, parentLeafPath, normalized);
         promoteLeafToDirectory(parentDir, parentLeafPath);
       } else {
         throw new Error(`Parent path does not exist: ${parentNormalized}`);
@@ -124,7 +127,7 @@ export function createThing(
     }
   }
 
-  fs.writeFileSync(sourcePath, matter.stringify(normalizedBody, frontmatter));
+  fs.writeFileSync(sourcePath, stringifyPage(body, frontmatter));
 }
 
 export function updateThing(
@@ -133,14 +136,14 @@ export function updateThing(
   updates: ThingUpdate
 ): void {
   const { normalized, sourcePath } = resolveSourcePath(rootDir, thingPath);
+  assertInside(rootDir, sourcePath, normalized);
 
   if (!fs.existsSync(sourcePath)) {
     throw new Error(`Thing does not exist at ${normalized}`);
   }
 
   const raw = fs.readFileSync(sourcePath, "utf-8");
-  // {} disables gray-matter's internal cache — we mutate parsed.data below
-  const { data, content } = matter(raw, {});
+  const { data, content } = parsePage(raw);
 
   // Merge frontmatter updates (undefined means "not provided" by the caller)
   if (updates.name != null) data.name = updates.name;
@@ -150,8 +153,7 @@ export function updateThing(
   if (updates.tags != null) data.tags = updates.tags;
 
   const body = (updates.content != null) ? updates.content : content;
-  const normalizedBody = body.startsWith("\n") ? body : "\n" + body;
-  const output = matter.stringify(normalizedBody, data);
+  const output = stringifyPage(body, data);
   fs.writeFileSync(sourcePath, output);
 }
 
@@ -161,6 +163,8 @@ export function deleteThing(rootDir: string, thingPath: string): void {
   if (normalized === "/") {
     throw new Error("Cannot delete the root node");
   }
+  // Only the folder it is in: deleting a link leaves its target alone.
+  assertInside(rootDir, path.dirname(isLeaf ? sourcePath : path.dirname(sourcePath)), normalized);
 
   if (!fs.existsSync(sourcePath)) {
     throw new Error(`Thing does not exist at ${normalized}`);

@@ -4,6 +4,28 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-19
+
+A security release.
+
+### Security
+
+**Upgrade if you compile, edit, move or validate pages that someone else wrote.** There is no setting that avoids the first problem in older versions.
+
+- **A page could run code on the machine that read it.** A page whose first line is `---js` or `---javascript` had its header run as JavaScript by `compile`, `dev`, `mcp`, `publish`, `audit`, `mv`, `rm`, `validate-plugin` and the write tools. Now only YAML and JSON headers are read. Any other kind is never run: the page is left out, with an `invalid_frontmatter` warning. All versions up to 0.18.0 are affected.
+- **A page with a garbled header could be shown to readers it was hidden from.** With a header such as `status:private` (no space after the colon), the page was served without any fields, so a `deny` rule on `status` did not hide it. Such a page is now left out, with an `invalid_frontmatter` warning. If the first line of a page is meant as a divider, put an empty line above it.
+- **A `deny` rule now also hides a page whose field it cannot compare**, such as `status: { is: private }`. It also matches dates and numbers however they are written: a rule for `"2026-05-01"` hides a page with `2026-05-01`.
+- **A link could bring a file from outside the graph into it.** A repository can hold symbolic links, and `index.md`, `_access/config.yaml` and `_links/config.yaml` were read wherever they led, so a page could show any file on the machine that compiled it. `publish` copied a linked `CNAME` the same way. A file now counts only if its real path is in the graph's folder, also through linked folders and chains of links. A page that leads outside is left out, with an `invalid_frontmatter` warning (subkind `outside_link`), which does not say where it leads. Links that stay inside work as before, and the graph's own folder may be a link.
+- **Rules on access that lead outside count as rules that cannot be used, never as no rules.** `publish`, `dev` and `mcp` stop. `loadAccessConfig` throws, also for a link to a file that does not exist, where it returned null before.
+- **The write, move and delete tools stay in the graph's folder.** They followed links out of it, and a path such as `/../notes` led out of it without any link. They now refuse before anything is changed. Deleting a page that is itself a link removes only the link.
+- **One page could stop or hang the whole graph**, for example with aliases that repeat each other, a value that holds itself, thousands of blank lines or `[`, or a pattern in `DESIGN.md` that never ends. Such a page is now read quickly, or left out and reported. A `schema:` with `$async` ended the process; it is now reported.
+
+### Fixed
+
+- **Spandrel can be bundled for a server.** Two files loaded `js-yaml` in a way that kept the path of the machine that built the bundle, so it was not found at run time. Workarounds for `access/config.js` are no longer needed.
+- **A link whose `to` is a number, empty or a list no longer stops the compile.** The link is left out and reported on its page. The same goes for a list or mapping in `name`, `description`, `author` or a link's `type`, and for a page file that cannot be opened. The new warning is `invalid_frontmatter` with subkind `ignored_fields`; the page itself stays in the graph. An `author` that is a list was passed on as a list before; it is now left out of `author` and stays in the frontmatter.
+- **Numbers and dates in `name`, `description` and `author` are read as text.** `name: 2026` stopped the audit in some cases.
+
 ## [0.18.0] — 2026-12-19
 
 Fewer and more useful findings about old pages.

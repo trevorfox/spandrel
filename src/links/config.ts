@@ -1,11 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import type { LinkRegistry, LinkTypeEntry } from "./types.js";
 import { EMPTY_LINK_REGISTRY } from "./types.js";
-
-const require = createRequire(import.meta.url);
-const yaml = require("js-yaml");
+import { LEADS_OUTSIDE, realPathInside } from "../graph-folder.js";
+import { loadYaml } from "../safe-data.js";
 
 /**
  * Load `_links/config.yaml` from a knowledge-repo root. Returns an empty
@@ -15,9 +13,14 @@ const yaml = require("js-yaml");
  */
 export function loadLinksConfig(rootDir: string): LinkRegistry {
   const configPath = path.join(rootDir, "_links", "config.yaml");
+  const realFile = realPathInside(rootDir, configPath);
+  if (realFile === null) {
+    console.error(`[spandrel] ${configPath} is not used: ${LEADS_OUTSIDE}`);
+    return cloneEmpty();
+  }
   let raw: string;
   try {
-    raw = fs.readFileSync(configPath, "utf-8");
+    raw = fs.readFileSync(realFile, "utf-8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return cloneEmpty();
     console.error(`[spandrel] failed to read ${configPath}:`, err);
@@ -26,7 +29,7 @@ export function loadLinksConfig(rootDir: string): LinkRegistry {
 
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = loadYaml(raw);
   } catch (err) {
     console.error(`[spandrel] malformed YAML in ${configPath}:`, err);
     return cloneEmpty();

@@ -41,11 +41,12 @@ describe("the fields on a warning", () => {
   it("has a real example of every declared type and subkind, and nothing undeclared", () => {
     const seen = new Set(all.map(kindOf));
     // Types whose findings always have a subkind never appear bare.
-    const always = WARNING_TYPES.filter((t) => WARNING_SUBKINDS[t].length > 0 && t !== "missing_link");
+    const always = WARNING_TYPES.filter((t) => WARNING_SUBKINDS[t].length > 0 && t !== "missing_link" && t !== "invalid_frontmatter");
     expect([...seen].sort()).toEqual(DECLARED.filter((k) => !(always as string[]).includes(k)).sort());
   });
 
   it.each<[string, Partial<ValidationWarning>]>([
+    ["invalid_frontmatter.ignored_fields", { path: "/notes/mixed", data: { terms: ["`author`", "link 1"] } }],
     ["broken_link", { path: "/notes/broken", relatedPath: "/gone", linkType: "uses" }],
     ["unlisted_child", { path: "/notes", relatedPath: "/notes/nameless" }],
     ["unknown_link_type", { linkType: "rhymes-with" }],
@@ -117,6 +118,8 @@ describe("levels", () => {
     ["missing_description", "missing_text", "missed"],
     ["file_too_large", "unreadable", "missed"],
     ["invalid_frontmatter", "unreadable", "missed"],
+    ["invalid_frontmatter.ignored_fields", "structure", "polish"],
+    ["invalid_frontmatter.outside_link", "unreadable", "missed"],
     ["weak_description.tautology", "vague_description", "polish"],
     ["weak_description.judged_topic_label", "vague_description", "polish"],
     ["weak_edge_description.missing", "vague_link_description", "polish"],

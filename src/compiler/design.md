@@ -50,7 +50,17 @@ The contract: every per-node failure is reported with a path and an actionable m
 
 Warning types in the per-node skip set: `file_too_large`, `compile_timeout`, `invalid_frontmatter`. Any new failure mode that the compiler can scope to a single node should join this set rather than propagate as an exception.
 
-A skipped node stays skipped on every compile in the same process. gray-matter must therefore always get an options object: without one it caches by content, and a file that failed once comes back as a page with no metadata, which rules on metadata cannot hide.
+A skipped node stays skipped on every compile. Its fields are not known, so rules on fields could not hide it. A header that is not a list of names and values (`status:private` without a space) is skipped for the same reason.
+
+## Pages from people you do not trust
+
+Compiling a graph must be safe whoever wrote it.
+
+- **One reader, `src/page-file.ts`.** Every use of gray-matter goes through it. gray-matter picks a parser by the word after the first `---` and runs a `js` header as a program. Our reader picks from a short list of allowed kinds (YAML and JSON) and calls only gray-matter's YAML parser, so the part that runs code is never reached. A list of forbidden names would have missed spellings such as `JavaScript`, `constructor` or `js` after a byte order mark.
+- **gray-matter stays**, because its js-yaml 3 reads some values differently from version 4 and writes other bytes. Normal files must not change.
+- **Limits, in `src/safe-data.ts`.** A header may nest 100 levels, aliases may add about 1 MB, and reading it may take 5 seconds. The last is enforced from outside (`node:vm`), since nothing inside can stop a running pattern or a parser. Checking a page against a collection's rules gets 2 seconds; after one page that takes longer, the rest of that collection is not checked.
+- **Only the graph's own folder, `src/graph-folder.ts`.** A repository can hold symbolic links to anywhere on the machine. Every file of a graph is opened by its real path, and only if that is in the real path of the graph's folder. Comparing paths as written would miss linked folders, chains and `..`. Links that stay inside are allowed. A linked folder, and a linked page other than `index.md`, was never followed; it is reported when it leads outside, and ignored when it goes nowhere.
+- **A field of the wrong kind is left out, not the page.** Numbers, dates and `true` are read as text. Lists and mappings in `name`, `description`, `author`, or in a link, are left out and reported once for the page as `invalid_frontmatter.ignored_fields`. The message names the fields but not their values, which may be addresses of hidden pages.
 
 ## Git metadata
 
