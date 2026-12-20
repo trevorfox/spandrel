@@ -3,10 +3,8 @@
  * be small and still take forever: aliases of aliases grow without end, a value
  * can hold itself, and a pattern can try every way to match.
  */
-import { createRequire } from "node:module";
 import vm from "node:vm";
-
-const yaml = createRequire(import.meta.url)("js-yaml") as { load(text: string): unknown };
+import yaml from "js-yaml";
 
 /** Far more than a page or config needs, and little enough for code that walks a value by calling itself. */
 const MAX_DEPTH = 100;

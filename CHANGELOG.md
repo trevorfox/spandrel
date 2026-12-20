@@ -18,6 +18,7 @@ All notable changes to Spandrel are documented here. The format is based on [Kee
 
 ### Fixed
 
+- **Spandrel can be bundled for a server.** Two files loaded `js-yaml` in a way that kept the path of the machine that built the bundle, so it was not found at run time. Workarounds for `access/config.js` are no longer needed.
 - **A link whose `to` is a number, empty or a list no longer stops the compile.** The link is left out and reported on its page. The same goes for a list or mapping in `name`, `description`, `author` or a link's `type`, and for a page file that cannot be opened. The new warning is `invalid_frontmatter` with subkind `ignored_fields`; the page itself stays in the graph. An `author` that is a list was passed on as a list before; it is now left out of `author` and stays in the frontmatter.
 - **Numbers and dates in `name`, `description` and `author` are read as text.** `name: 2026` stopped the audit in some cases.
 
